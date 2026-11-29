@@ -229,6 +229,20 @@ describe('CGT report document', () => {
     expect(lines).toContain('Gains in the year, before losses (box 26)')
   })
 
+  it('explains same-day netting under the SA108 figures only when sales were combined', () => {
+    const netting = (lines: string[]) => lines.some(line => line.includes('TCGA92/S105(1)(a)'))
+    const first = tx({ id: 'a' })
+    const second = tx({ id: 'b' })
+    const otherDay = tx({ id: 'c', date: '2024-06-01' })
+
+    const separate = render([record(first, [matching(first, 10, 40)]), record(otherDay, [matching(otherDay, 10, 40)])])
+    expect(netting(separate)).toBe(false)
+    expect(separate).toContain('Losses are shown as positive amounts, as on the form.')
+
+    const sameDay = render([record(first, [matching(first, 10, 40)]), record(second, [matching(second, 10, 40)])])
+    expect(netting(sameDay)).toBe(true)
+  })
+
   it('lists dividends by holding, interest, and where each goes', () => {
     const div = tx({ id: 'div', type: 'DIVIDEND', symbol: 'VUSA', value_gbp: 12, grossDividend_gbp: 12 })
     const s = summary([])
