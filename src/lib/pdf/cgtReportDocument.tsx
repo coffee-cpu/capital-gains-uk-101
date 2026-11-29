@@ -344,6 +344,9 @@ function createCGTReportDocument(
     const hasIssues = issues.missingFx.length > 0 || issues.incompleteDisposals.length > 0
     const fxSources = fxSourcesUsed(taxYearSummary, disposals, transactions)
     const sa108 = sa108Rows(taxYearSummary.taxYear, disposals)
+    // Same-day sales of one asset were combined into one disposal: the SA108
+    // count is then lower than the number of sales listed under Disposal Details
+    const sameDaySalesCombined = sa108.reduce((n, row) => n + row.numberOfDisposals, 0) < disposals.length
     const dividends = dividendLines(taxYearSummary, transactions)
     const hasInterest = taxYearSummary.totalInterest > 0
     const poolBalances = poolBalancesAt(section104Pools, taxYearSummary.endDate)
@@ -460,9 +463,10 @@ function createCGTReportDocument(
                   )
                 })}
                 <Text style={styles.note}>
-                  {'Disposals of the same asset on the same day are one disposal (TCGA92/S105(1)(a)), so their gains ' +
-                    'and losses are netted: the gains and losses here can be lower than in the summary above, with the ' +
-                    'same net gain or loss. Losses are shown as positive amounts, as on the form.'}
+                  {(sameDaySalesCombined
+                    ? 'Sales of the same asset on the same day are one disposal (TCGA92/S105(1)(a)), with their gains ' +
+                      'and losses netted. '
+                    : '') + 'Losses are shown as positive amounts, as on the form.'}
                 </Text>
               </View>
             </View>
