@@ -59,18 +59,72 @@ HMRC exchange rates are not part of the check: a weekly workflow keeps the bundl
   first. The engine does that only for sales the broker marks as short sells; otherwise it flags an incomplete
   disposal, since leftovers usually mean missing history. Not yet decided. Re-checked 2026-11-27: still stands
   (HS284 2026: "If these rules fail to exhaust the shares disposed of, the remaining shares are matched with later
-  acquisitions, taking the earliest one first.").
+  acquisitions, taking the earliest one first."). Re-checked 2026-12-02: still stands, same HS284 2026 wording.
 - **Savings rates for 2027/28 not final** (found 2026-11-27). Finance Act 2026 s5 ("Savings rates of income tax for
   tax year 2027-28", enacted) sets 22%/42%/47%. Budget 2026 Annex A (updated 5 November 2026) proposes 24%/44%/49%
   instead, to be legislated in Finance Bill 2026-27. The app now takes savings rates by tax year from
   `allowances.ts` `SAVINGS_TAX_RATES`, with the enacted 22%/42%/47% for 2027/28, and the interest help text names
   the Budget proposal as not yet law. Once Finance Bill 2026-27 is enacted, update 2027/28 to the enacted rates and
-  remove that sentence from the help text (`helpContent.ts` `interest`).
+  remove that sentence from the help text (`helpContent.ts` `interest`). Re-checked 2026-12-02: still stands; Finance
+  Act 2026 s5 still sets 22%/42%/47% and Finance Bill 2026-27 is not yet enacted.
 
 ## Checks
 
 <!-- Newest first. The newest plain "### YYYY-MM-DD" heading must equal HMRC_RULES_CHECK_DATE. A check that found a
 problem is headed "### YYYY-MM-DD (needs attention)" and doesn't move the date. -->
+
+### 2026-12-02
+
+Result: rules and figures match HMRC and legislation.gov.uk as published on this date for 2026/27 and earlier,
+with the open findings above (both still stand).
+
+Matching rules:
+- Worked-example and engine tests pass: 15 end-to-end; `src/lib/cgt` and `src/guides` 236 passed, 1 skipped
+  (18 files).
+- HS284 2026 (updated 6 April 2026, still the latest edition; no new edition or example since the last check): order
+  is "Shares acquired on the same day as the disposal", then "Shares acquired in the 30 days following the day of
+  disposal ... provided the person making the disposal was resident in the UK at the time of the acquisition", then
+  "Shares in the Section 104 holding"; "If these rules fail to exhaust the shares disposed of, the remaining shares
+  are matched with later acquisitions, taking the earliest one first." Example 2 (Mr Schneider: 9,500 held, 4,000
+  sold 30 August 2025, 500 bought 11 September 2025; "received £6,000 ... paid £850"; proceeds £750, loss £100)
+  matches the test. Example 3 2026 PDF (Lobster plc): pool £4,150, then £6,280; costs £2,931 and £1,675; gains £329
+  and £300, carried forward £3,349 then £1,674, the same figures as the test.
+- CG51560, CG51575, CG51700 (each now shows "updated 30 November 2026"): same day ("the disposal is identified first
+  against the acquisition" that day), 30 days ("acquired within the 30 days after the disposal", priority over all
+  but the same-day rule, not applying where the person "was not resident in the United Kingdom for tax purposes at
+  the time of the relevant acquisition"), the Section 104 holding as "a single pool of expenditure", and
+  reorganisations treated as no disposal, with new shares acquired when the old ones were. No change to the rules the
+  engine applies.
+- TCGA 1992 (legislation.gov.uk, "up to date with all changes known to be in force on or before 01 December 2026"):
+  s104 last amended by FA 2014, s105 and s106A by FA 2013, s127 2020. Outstanding effects are only the long-standing
+  FA 2002 Sch 16 and FA 2016 s15(4) entries; nothing new or prospective.
+- Manual references (Grep): CG51560, CG51575, CG51700, CG54224, CG54900 and CG78310, the same set as last time. Each
+  exists (updated 30 November 2026) and covers what it's cited for: CG54900 "Since 2 July 1986 all disposals of
+  gilt-edged securities have been exempt"; CG54224 gilts and strips can't give chargeable gains or allowable losses;
+  CG78310 "HMRC does not prescribe what reference point should be used for the exchange rate".
+
+Figures (all match):
+- Annual exempt amount 2021/22 to 2026/27: £12,300, £12,300, £6,000, £3,000, £3,000, £3,000 (gov.uk, updated
+  13 April 2026; no 2027/28 figure). TCGA 1992 s1K(2) "The annual exempt amount for a tax year is £3,000."; s1K(3)
+  omitted by FA 2025; latest amendment FA 2026 Sch 3 (s1K(6)(a)), not the individual's amount.
+- CGT rates for shares: 10% and 20% to 29 October 2024, 18% and 24% from 30 October 2024, 2025/26 and from 6 April
+  2026 (gov.uk, as above). No later change listed.
+- SA108 Notes 2026 (page last updated 13 May 2026, no 2027 edition), CGN 1: "worth more than £50,000"; "chargeable
+  gains before taking off any losses were more than £3,000 ('annual exempt amount')". SA100 2026 (page updated
+  8 September 2026, for the SA150 notes; no 2027 edition) box 6: "Foreign dividends (up to £500) – the amount in
+  sterling".
+- Dividend allowance £1,000 (2023/24), £500 (2024/25 to 2026/27); rates 8.75/33.75/39.35% to 2025/26,
+  10.75/35.75/39.35% for 2026/27 (gov.uk, updated 6 April 2026). "Report tax on dividend income over £10,000".
+- Personal Savings Allowance £1,000 / £500 / £0 (gov.uk). Savings rates: Finance Act 2026 s5 ("Savings rates of
+  income tax for tax year 2027-28") still sets 22% / 42% / 47%, as in `SAVINGS_TAX_RATES`.
+
+New since the last check: nothing changes an amount. No new Finance Act; Finance Bill 2026-27 (Budget 2026's
+24% / 44% / 49% savings rates) was introduced in the Commons in early November 2026 and hasn't been enacted
+(search results; the bills.parliament.uk page refused the fetch, HTTP 403), so the savings-rates finding stands.
+HS284, SA108 and SA100 have no new editions.
+
+Not compared: figures older than the live gov.uk tables (annual exempt amount before 2021/22, dividend figures
+before 2023/24).
 
 ### 2026-11-27
 
