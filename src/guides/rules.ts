@@ -157,7 +157,7 @@ ${renderResultTable(WORKED_EXAMPLES.sameDay)}
 
 const thirtyDay = rulePage({
   path: THIRTY_DAY_PATH,
-  title: 'The 30-day “bed and breakfast” rule for shares: worked example and bed and ISA',
+  title: 'The 30-day “bed and breakfast” rule for shares, with a worked example',
   navTitle: '30-day rule (bed and breakfasting)',
   updated: '2026-11-13',
   description: 'Buy back shares within 30 days of selling and HMRC matches the sale with the new purchase. How the rule works, a worked example, and why bed and ISA isn’t caught.',
