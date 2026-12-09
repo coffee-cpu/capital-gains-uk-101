@@ -12,7 +12,7 @@ import { getTaxYear, getTaxYearEnd, getTaxYearStart } from '../../utils/taxYear'
  * change the tax year that's under way (CGT rates changed on 30 October 2024),
  * so a check confirms only the tax years that had ended by its date.
  */
-export const HMRC_RULES_CHECK_DATE = '2026-11-27'
+export const HMRC_RULES_CHECK_DATE = '2026-12-02'
 
 /** Whether a tax year had ended by the last check, so the check confirms its rules and figures */
 export function isConfirmedByHmrcRulesCheck(taxYear: string): boolean {
