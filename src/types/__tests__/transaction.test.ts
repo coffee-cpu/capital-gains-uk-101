@@ -46,8 +46,15 @@ describe('parseRatioMultiplier', () => {
     expect(() => parseRatioMultiplier('abc:def')).toThrow('Invalid split ratio values')
   })
 
-  it('should throw error for zero denominator', () => {
-    expect(() => parseRatioMultiplier('10:0')).toThrow('Invalid split ratio values')
+  it('allows whitespace and fractional terms', () => {
+    expect(parseRatioMultiplier(' 2.5 : 0.5 ')).toBe(5)
+  })
+
+  it.each([
+    '0:1', '10:0', '-2:1', '1:-2', '-2:-1', '1O:1', '1:2x', '0x10:1',
+    'Infinity:1', '1:Infinity', '1e308:1e-308', '1e-308:1e308',
+  ])('rejects an unusable split ratio %s', ratio => {
+    expect(() => parseRatioMultiplier(ratio)).toThrow('Invalid split ratio values')
   })
 
   it('should throw error for empty string', () => {

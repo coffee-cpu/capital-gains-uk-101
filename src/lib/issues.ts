@@ -193,8 +193,8 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       severity: 'warning',
       title: 'Stock Split Without a Ratio',
       description: splitsWithoutRatio.length === 1
-        ? `Your files record a stock split for ${splitList(splitsWithoutRatio)} without saying what the ratio was, and no split data covers it, so it could not be applied. Quantities before and after the split won't line up, which can show as incomplete disposals or wrong gains.`
-        : `Your files record stock splits for ${splitList(splitsWithoutRatio)} without saying what the ratios were, and no split data covers them, so they could not be applied. Quantities before and after the splits won't line up, which can show as incomplete disposals or wrong gains.`,
+        ? `Your files record a stock split for ${splitList(splitsWithoutRatio)} without a usable ratio, and no split data covers it, so it could not be applied. Quantities before and after the split won't line up, which can show as incomplete disposals or wrong gains.`
+        : `Your files record stock splits for ${splitList(splitsWithoutRatio)} without usable ratios, and no split data covers them, so they could not be applied. Quantities before and after the splits won't line up, which can show as incomplete disposals or wrong gains.`,
       count: splitsWithoutRatio.length,
       affectedItems: unique(splitsWithoutRatio.map(sp => sp.symbol)),
       transactionIds: splitsWithoutRatio.map(sp => sp.id),
