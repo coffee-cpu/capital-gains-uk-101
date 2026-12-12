@@ -170,7 +170,7 @@ The raw data from a broker file, before anything is calculated. Generated from `
       ]
     },
     "asset_class": {
-      "description": "Asset class when the source states it (Generic CSV asset_class column). Decides the SA108 section.",
+      "description": "Asset class when the source states it (Generic CSV asset_class column). Determines which holding trades and splits apply to and the SA108 section.",
       "anyOf": [
         {
           "type": "string",

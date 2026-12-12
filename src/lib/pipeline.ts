@@ -1,4 +1,4 @@
-import { holdingKey, isCryptoasset } from './assetIdentity'
+import { ambiguousAssetRows, holdingKey, isCryptoasset } from './assetIdentity'
 import { deduplicateTransactions, findOverlappingImports } from '../utils/deduplication'
 import { findSplitConflicts } from './enrichment/enrichers/splitEnricher'
 import { matchSymbolsByIsin } from './symbolMatching'
@@ -87,6 +87,7 @@ export async function runPipeline(
     rejectedSplitRecords,
     symbolMerges,
     tickerConflicts,
+    ambiguousAssetRows: ambiguousAssetRows(deduplicated).map(({ id, symbol }) => ({ id, symbol })),
     splitsWithoutRatio: findSplitsWithoutRatio(withAutoSplits),
     autoSplits,
     splitDataUnavailableYears: autoSplits ? [...(source.unavailableYears ?? [])].sort((a, b) => a - b) : [],

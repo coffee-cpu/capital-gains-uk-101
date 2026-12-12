@@ -77,6 +77,21 @@ describe('cgt-visualiser CLI', () => {
   })
 
   describe('calculate', () => {
+    it('warns in strict mode even when an unlabelled sale has a matching share purchase', async () => {
+      const file = join(tmp, 'mixed.csv')
+      writeFileSync(file, [
+        'date,type,symbol,currency,quantity,price,total,fee,asset_class',
+        '2024-05-01,BUY,ETH,GBP,1,10,10,0,share',
+        '2024-05-02,BUY,ETH,GBP,1,2000,2000,0,crypto',
+        '2024-07-01,SELL,ETH,GBP,1,15,15,0,',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      expect(code).toBe(3)
+      expect(JSON.parse(stdout).warnings).toMatchObject([
+        { code: 'AMBIGUOUS_ASSET_CLASS', message: expect.stringContaining('asset_class') },
+      ])
+    })
+
     it('reproduces HMRC HS284 example 3 (net gain £629.67 in 2024/25)', async () => {
       const { code, stdout } = await run(['calculate', fixture('hmrc-hs284-example3.csv'), '--tax-year', '2024/25', ...OFFLINE])
       const report: CalculateReport = JSON.parse(stdout)

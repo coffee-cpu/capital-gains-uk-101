@@ -22,6 +22,12 @@ describe('isCryptoasset', () => {
     expect(isCryptoasset({ source: 'Generic CSV', currency: 'BTC' })).toBe(true)
   })
 
+  it('keeps fiat quotes outside automatic FX coverage in the share pool', () => {
+    expect(isCryptoasset({ source: 'Interactive Brokers', currency: 'CNH' })).toBe(false)
+    expect(isCryptoasset({ source: 'Generic CSV', currency: 'KWD' })).toBe(false)
+    expect(isCryptoasset({ source: 'Generic CSV', currency: 'GBX' })).toBe(false)
+  })
+
   it('does not guess from the symbol', () => {
     // ETH is also a listed share ticker (Ethan Allen)
     expect(isCryptoasset(tx({ symbol: 'ETH', currency: 'USD' }))).toBe(false)

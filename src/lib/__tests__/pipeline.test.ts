@@ -5,6 +5,7 @@ import { runPipeline, findSplitsWithoutRatio } from '../pipeline'
 import type { GenericTransaction } from '../../types/transaction'
 import type { SplitDataSource } from '../splits/splitDataSource'
 import { importCSVText } from '../import'
+import { findDataIssues } from '../issues'
 
 describe('runPipeline', () => {
   it('returns null when there are no transactions', async () => {
@@ -202,6 +203,20 @@ describe('shares and cryptoassets with the same ticker', () => {
   const shareBuy = tx('share-buy', '2024-05-01', 'BUY', { ...share, quantity: 1, price: 10, total: 10 })
   const shareSale = tx('share-sale', '2024-07-01', 'SELL', { ...share, quantity: 1, price: 15, total: 15 })
 
+  it.each(['SELL', 'STOCK_SPLIT'] as const)('flags a Generic %s that might belong to a Coinbase token until labelled', async type => {
+    const buy = { ...shareBuy, source: 'Coinbase', asset_class: undefined }
+    const row = { ...shareSale, source: 'Generic CSV', type, asset_class: undefined, ratio: type === 'STOCK_SPLIT' ? '2:1' : null }
+    const result = await runPipeline([buy, row], { autoSplits: false })
+    expect(findDataIssues(result!)).toContainEqual(expect.objectContaining({
+      code: 'AMBIGUOUS_ASSET_CLASS', affectedItems: ['ETH'], transactionIds: [row.id],
+    }))
+
+    const corrected = await runPipeline([buy, { ...row, asset_class: 'crypto' }], { autoSplits: false })
+    expect(findDataIssues(corrected!).some(issue => issue.code === 'AMBIGUOUS_ASSET_CLASS')).toBe(false)
+    if (type === 'SELL') expect(corrected!.disposals[0].gainOrLossGbp).toBe(5)
+    else expect(corrected!.transactions[0].split_adjusted_quantity).toBe(2)
+  })
+
   it.each(['2024-05-02', '2024-07-01', '2024-07-31'])('isolates the share sale from a token purchase on %s', async date => {
     const tokenBuy = tx('crypto-buy', date, 'BUY', { ...token, quantity: 1, price: 2000, total: 2000 })
     const result = await runPipeline([tokenBuy, shareBuy, shareSale], { autoSplits: false })
@@ -210,6 +225,7 @@ describe('shares and cryptoassets with the same ticker', () => {
       symbol: 'ETH (crypto)', quantity: 1, totalCostGbp: 2000,
     }))
     expect(result!.transactions[0].symbol).toBe('ETH')
+    expect(findDataIssues(result!).some(issue => issue.code === 'AMBIGUOUS_ASSET_CLASS')).toBe(false)
   })
 
   it('keeps identical rows from different asset classes and counts their same-day sales separately', async () => {

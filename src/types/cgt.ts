@@ -228,6 +228,8 @@ export interface DataNotices {
    * followed the other and the rows stayed in one pool.
    */
   tickerConflicts?: { symbol: string; isins: string[]; pooledSeparately: boolean }[]
+  /** Generic rows missing an asset class where the ticker has both tokens and securities */
+  ambiguousAssetRows?: { id: string; symbol: string }[]
   /**
    * Stock split rows from the user's files with no usable ratio (some
    * exports leave it out, e.g. Trading 212 and Revolut, and Schwab when the
