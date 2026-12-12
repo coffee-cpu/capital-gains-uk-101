@@ -91,16 +91,28 @@ function normalizeGenericRow(
     return 'missing currency (e.g. GBP or USD)'
   }
 
+  const assetClassText = row['asset_class']?.trim().toLowerCase() || ''
+  const asset_class = ASSET_CLASSES[assetClassText]
+  if (assetClassText && asset_class === undefined) {
+    return `unrecognised asset_class "${row['asset_class']?.trim()}" (use share or crypto)`
+  }
+
   const isTrade = type === TransactionType.BUY || type === TransactionType.SELL
   const readNumber = isTrade ? parseTradeNumber : parseNumber
   const name = row['name']?.trim() || null
   const quantity = readNumber(row['quantity']) ?? null
-  const price = readNumber(row['price']) ?? null
+  let price = readNumber(row['price']) ?? null
   const total = readNumber(row['total']) ?? null
   let fee = readNumber(row['fee']) ?? null
   if (isTrade) {
     if (!symbol) return `${type} requires a symbol`
     if (quantity === null || quantity <= 0) return `${type} requires a positive quantity`
+    // Coinbase Pro exports the quote leg in its own units (e.g. ETH in
+    // ETH). One unit costs one unit. GBP conversion still requires a rate.
+    if (!row['price']?.trim() && asset_class === 'crypto' && symbol === currency &&
+        !isFiatCurrency(currency) && total === quantity) {
+      price = 1
+    }
     if (price === null || price < 0) return `${type} requires a non-negative price`
     if (row['total']?.trim() && total === null) return `invalid ${type} total`
     if (row['fee']?.trim() && fee === null) return `invalid ${type} fee`
@@ -118,12 +130,6 @@ function normalizeGenericRow(
   const isin = row['isin']?.trim().toUpperCase() || null
   if (isin && !/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)) {
     return `isin "${row['isin']?.trim()}" is not a 12-character ISIN`
-  }
-
-  const assetClassText = row['asset_class']?.trim().toLowerCase() || ''
-  const asset_class = ASSET_CLASSES[assetClassText]
-  if (assetClassText && asset_class === undefined) {
-    return `unrecognised asset_class "${row['asset_class']?.trim()}" (use share or crypto)`
   }
 
   return {
