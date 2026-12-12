@@ -2,6 +2,7 @@ import { GenericTransaction, TransactionType, TransactionTypeValue } from '../..
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
 import { parseNumber } from './parsingUtils'
+import { isFiatCurrency } from '../currencies'
 
 /**
  * Expected CSV columns for generic format:
@@ -9,8 +10,8 @@ import { parseNumber } from './parsingUtils'
  * - name (optional)
  * - date (required, YYYY-MM-DD format)
  * - type (required, one of: BUY, SELL, DIVIDEND, FEE, INTEREST, TRANSFER, TAX, STOCK_SPLIT)
- * - quantity (optional, number)
- * - price (optional, number)
+ * - quantity (positive for BUY/SELL, otherwise optional)
+ * - price (non-negative for BUY/SELL, otherwise optional)
  * - currency (required, e.g., USD, GBP, EUR; may be blank on STOCK_SPLIT rows, which have no amounts)
  * - total (optional, number)
  * - fee (optional, number)
@@ -90,12 +91,21 @@ function normalizeGenericRow(
     return 'missing currency (e.g. GBP or USD)'
   }
 
-  // Optional fields
+  const isTrade = type === TransactionType.BUY || type === TransactionType.SELL
+  const readNumber = isTrade ? parseTradeNumber : parseNumber
   const name = row['name']?.trim() || null
-  const quantity = parseNumber(row['quantity']) ?? null
-  const price = parseNumber(row['price']) ?? null
-  const total = parseNumber(row['total']) ?? null
-  let fee = parseNumber(row['fee']) ?? null
+  const quantity = readNumber(row['quantity']) ?? null
+  const price = readNumber(row['price']) ?? null
+  const total = readNumber(row['total']) ?? null
+  let fee = readNumber(row['fee']) ?? null
+  if (isTrade) {
+    if (!symbol) return `${type} requires a symbol`
+    if (quantity === null || quantity <= 0) return `${type} requires a positive quantity`
+    if (price === null || price < 0) return `${type} requires a non-negative price`
+    if (row['total']?.trim() && total === null) return `invalid ${type} total`
+    if (row['fee']?.trim() && fee === null) return `invalid ${type} fee`
+  }
+
   let feeCurrency = row['fee_currency']?.trim().toUpperCase() || null
   // Pence, as Trading 212 reports some UK fees: normalised to GBP
   if (feeCurrency === 'GBX') {
@@ -134,6 +144,26 @@ function normalizeGenericRow(
     ...(isin && { isin }),
     ...(asset_class && { asset_class }),
   }
+}
+
+/**
+ * Generic trades may be hand-edited. Require a complete decimal, including
+ * any thousands groups, before removing formatting. Small quantities can
+ * be in scientific notation when exported by transactionsToGenericCSV.
+ */
+function parseTradeNumber(value: string | undefined): number | undefined {
+  if (!value?.trim()) return undefined
+  const text = value.trim()
+    .replace(/^[A-Z]{3}|[A-Z]{3}$/g, code => isFiatCurrency(code) || code === 'GBX' ? '' : code)
+    .trim()
+    .replace(/^([+-]?)[$£€]\s*/, '$1')
+    .replace(/[$£€]$/, '').trim()
+    .replace(/^\(([^()]+)\)$/, '-$1')
+  const decimal = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+  if (!decimal.test(text)) return undefined
+  const parsed = Number(text.replaceAll(',', ''))
+  if (parsed === 0 && /[1-9]/.test(text.split(/[eE]/)[0])) return undefined
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 /** Accepted asset_class values (lower case) */
