@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { isCryptoasset, sa108Rows } from '../sa108'
+import { sa108Rows } from '../sa108'
+import { isCryptoasset } from '../../assetIdentity'
 import { calculateCGT } from '../engine'
 import type { EnrichedTransaction } from '../../../types/transaction'
 

@@ -2,12 +2,15 @@ import { EnrichedTransaction, GenericTransaction, StockSplitEvent, parseRatioMul
 import type { SplitConflict } from '../../../types/cgt'
 import { Enricher } from '../types'
 import { withinSplitWindow } from '../../splits/splitWindow'
+import { holdingKey } from '../../assetIdentity'
+
+type HoldingSplit = StockSplitEvent & { key: string }
 
 /**
  * Extract stock split events from transactions
  * Converts STOCK_SPLIT transactions into StockSplitEvent records
  */
-export function extractStockSplits(transactions: EnrichedTransaction[]): StockSplitEvent[] {
+export function extractStockSplits(transactions: EnrichedTransaction[]): HoldingSplit[] {
   return dedupeSplitEvents(parseStockSplits(transactions)).kept
 }
 
@@ -22,8 +25,8 @@ export function findSplitConflicts(transactions: GenericTransaction[]): SplitCon
 /**
  * Parse STOCK_SPLIT transactions into split events, sorted by date
  */
-function parseStockSplits(transactions: GenericTransaction[]): StockSplitEvent[] {
-  const splits: StockSplitEvent[] = []
+function parseStockSplits(transactions: GenericTransaction[]): HoldingSplit[] {
+  const splits: HoldingSplit[] = []
 
   for (const tx of transactions) {
     if (tx.type === 'STOCK_SPLIT' && tx.ratio) {
@@ -32,6 +35,7 @@ function parseStockSplits(transactions: GenericTransaction[]): StockSplitEvent[]
 
         splits.push({
           id: tx.id,
+          key: holdingKey(tx),
           date: tx.date,
           symbol: tx.symbol,
           ratio: tx.ratio,
@@ -62,14 +66,14 @@ function parseStockSplits(transactions: GenericTransaction[]): StockSplitEvent[]
  * @param splits Split events sorted by date (earliest first)
  */
 function dedupeSplitEvents(
-  splits: StockSplitEvent[]
-): { kept: StockSplitEvent[]; conflicts: SplitConflict[] } {
-  const kept: StockSplitEvent[] = []
+  splits: HoldingSplit[]
+): { kept: HoldingSplit[]; conflicts: SplitConflict[] } {
+  const kept: HoldingSplit[] = []
   const conflicts: SplitConflict[] = []
 
   for (const split of splits) {
     const duplicateOf = kept.find(existing =>
-      existing.symbol === split.symbol && withinSplitWindow(existing.date, split.date)
+      existing.key === split.key && withinSplitWindow(existing.date, split.date)
     )
 
     if (!duplicateOf) {
@@ -116,11 +120,11 @@ export class SplitEnricher implements Enricher {
     const allSplits = extractStockSplits(transactions)
 
     // Group splits by symbol
-    const splitsBySymbol = new Map<string, StockSplitEvent[]>()
+    const splitsByHolding = new Map<string, HoldingSplit[]>()
     for (const split of allSplits) {
-      const existing = splitsBySymbol.get(split.symbol) || []
+      const existing = splitsByHolding.get(split.key) || []
       existing.push(split)
-      splitsBySymbol.set(split.symbol, existing)
+      splitsByHolding.set(split.key, existing)
     }
 
     // Process each transaction
@@ -148,7 +152,7 @@ export class SplitEnricher implements Enricher {
       }
 
       // Get splits for this symbol
-      const splits = splitsBySymbol.get(tx.symbol) || []
+      const splits = splitsByHolding.get(holdingKey(tx)) || []
 
       // Find splits that occurred AFTER this transaction
       // (we need to normalize to the most recent units)

@@ -1,3 +1,4 @@
+import { isCryptoasset } from '../assetIdentity'
 import { COMMUNITY_SPLIT_SOURCE } from '../../types/broker'
 import { GenericTransaction, parseRatioMultiplier } from '../../types/transaction'
 import { SplitDataSource, SplitRecord, JsDelivrSplitSource } from './splitDataSource'
@@ -28,7 +29,7 @@ export async function getAutoSplitsForTransactions(
     // Extract unique symbols from BUY/SELL transactions
     const symbols = new Set<string>()
     for (const tx of transactions) {
-      if (HOLDING_TYPES.has(tx.type) && tx.symbol) {
+      if (HOLDING_TYPES.has(tx.type) && tx.symbol && !isCryptoasset(tx)) {
         symbols.add(tx.symbol)
       }
     }
@@ -57,7 +58,7 @@ export async function getAutoSplitsForTransactions(
       // Only broker splits with a usable ratio count: the split enricher skips
       // rows without one (some Revolut, Trading 212 and Schwab rows), so
       // letting them block the fetched split would leave no split applied
-      if (tx.type === 'STOCK_SPLIT' && tx.symbol && tx.date && hasUsableRatio(tx.ratio)) {
+      if (tx.type === 'STOCK_SPLIT' && tx.symbol && tx.date && !isCryptoasset(tx) && hasUsableRatio(tx.ratio)) {
         brokerSplits.push({ symbol: tx.symbol, date: tx.date, ratio: tx.ratio })
       }
     }

@@ -1,3 +1,4 @@
+import { holdingKey } from '../assetIdentity'
 import type { DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { isAcquisition, isDisposal, QUANTITY_EPSILON } from '../cgt/utils'
@@ -31,7 +32,7 @@ export function findReportDataIssues(
   disposals: DisposalRecord[],
   transactions: EnrichedTransaction[]
 ): ReportDataIssues {
-  const disposedSymbols = new Set(disposals.map(d => d.disposal.symbol))
+  const disposedHoldings = new Set(disposals.map(d => holdingKey(d.disposal)))
   const counts = new Map<string, number>()
   const seen = new Set<string>()
   const add = (tx: EnrichedTransaction) => {
@@ -41,7 +42,7 @@ export function findReportDataIssues(
   }
   for (const tx of transactions) {
     if (tx.ignored || !tx.fx_error || tx.date > taxYearSummary.endDate) continue
-    const affectsGains = (isAcquisition(tx) || isDisposal(tx)) && disposedSymbols.has(tx.symbol)
+    const affectsGains = (isAcquisition(tx) || isDisposal(tx)) && disposedHoldings.has(holdingKey(tx))
     const affectsIncome = INCOME_TYPES.has(tx.type) && tx.date >= taxYearSummary.startDate
     if (affectsGains || affectsIncome) add(tx)
   }

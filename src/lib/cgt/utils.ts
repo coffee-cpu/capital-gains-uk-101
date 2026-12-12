@@ -1,3 +1,4 @@
+import { holdingKey } from '../assetIdentity'
 import { EnrichedTransaction, TransactionType } from '../../types/transaction'
 import { DisposalRecord, MatchingResult } from '../../types/cgt'
 
@@ -172,15 +173,12 @@ export function isDisposal(transaction: EnrichedTransaction): boolean {
 }
 
 /**
- * Group transactions by symbol
- *
- * Creates a map where each key is a stock symbol and the value
- * is an array of all transactions for that symbol.
+ * Group transactions by holding so shared tickers never mix shares and tokens.
  */
-export function groupBySymbol(
+export function groupByHolding(
   transactions: EnrichedTransaction[]
 ): Map<string, EnrichedTransaction[]> {
-  return groupBy(transactions, tx => tx.symbol)
+  return groupBy(transactions, holdingKey)
 }
 
 /**

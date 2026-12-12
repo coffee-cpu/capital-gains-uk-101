@@ -5,7 +5,7 @@ import {
   getEffectiveQuantity,
   isAcquisition,
   isDisposal,
-  groupBySymbol,
+  groupByHolding,
   matchedAcquisition,
   createMatching,
 } from './utils'
@@ -52,13 +52,13 @@ export function applyShortSellRule(
 ): MatchingResult[] {
   const matchings: MatchingResult[] = []
 
-  // Group by symbol
-  const bySymbol = groupBySymbol(transactions)
+  // Group by holding
+  const byHolding = groupByHolding(transactions)
 
-  for (const symbolTransactions of bySymbol.values()) {
+  for (const holdingTransactions of byHolding.values()) {
     // Sort chronologically, with short sells (disposals) before acquisitions on same day
     // This ensures short positions are opened before they can be covered
-    const sorted = symbolTransactions.sort((a, b) => {
+    const sorted = holdingTransactions.sort((a, b) => {
       const dateCompare = a.date.localeCompare(b.date)
       if (dateCompare !== 0) return dateCompare
       

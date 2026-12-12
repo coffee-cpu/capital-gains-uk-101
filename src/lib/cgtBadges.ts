@@ -1,3 +1,4 @@
+import { holdingKey } from './assetIdentity'
 import { EnrichedTransaction, MatchingRule } from '../types/transaction'
 import { DisposalRecord, Section104Pool } from '../types/cgt'
 import type { HelpContext } from '../utils/helpContent'
@@ -140,7 +141,7 @@ function acquisitionBadges(tx: EnrichedTransaction, index: BadgeIndex): CGTBadge
   // Whatever wasn't matched by the earlier rules went into the Section 104 pool
   const remaining = (tx.split_adjusted_quantity ?? tx.quantity ?? 0) - totalMatched
   if (remaining > 0) {
-    const pool = tx.symbol ? poolAfterBuy(tx.id, index.section104Pools.get(tx.symbol)) : null
+    const pool = tx.symbol ? poolAfterBuy(tx.id, index.section104Pools.get(holdingKey(tx))) : null
     const units = getUnitLabel(tx)
     const title = pool
       ? `Section 104: ${quantityText(remaining, tx)} added to pool (new balance: ${formatQuantity(pool.quantity)}` +

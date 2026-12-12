@@ -241,7 +241,8 @@ export function buildPoolBreakdownData(
     balanceQuantity: number
   }> = []
 
-  pools.forEach((pool, symbol) => {
+  pools.forEach(pool => {
+    const { symbol } = pool
     pool.history.forEach(entry => {
       allEntries.push({
         date: entry.date,
@@ -262,7 +263,8 @@ export function buildPoolBreakdownData(
   // Get all symbols, sorted by final pool value (descending)
   // Filter out empty/invalid symbol names
   const symbolFinalValues: Record<string, number> = {}
-  pools.forEach((pool, symbol) => {
+  pools.forEach(pool => {
+    const { symbol } = pool
     if (symbol && symbol.trim()) {
       symbolFinalValues[symbol] = pool.totalCostGbp
     }
@@ -380,7 +382,8 @@ export function buildCurrentHoldingsData(
 
   let lastDate: string | null = null
 
-  pools.forEach((pool, symbol) => {
+  pools.forEach(pool => {
+    const { symbol } = pool
     // Track the last transaction date across ALL pools (not just those with holdings)
     if (pool.history.length > 0) {
       const poolLastDate = pool.history[pool.history.length - 1].date

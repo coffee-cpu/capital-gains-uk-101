@@ -163,7 +163,7 @@ export interface CGTCalculationResult {
   transactions: EnrichedTransaction[]
   /** All disposal records across all tax years */
   disposals: DisposalRecord[]
-  /** Section 104 pools by symbol */
+  /** Section 104 pools by holdingKey, with a display label on each pool */
   section104Pools: Map<string, Section104Pool>
   /** Tax year summaries */
   taxYearSummaries: TaxYearSummary[]

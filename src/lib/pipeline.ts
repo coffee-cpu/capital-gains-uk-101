@@ -1,3 +1,4 @@
+import { holdingKey, isCryptoasset } from './assetIdentity'
 import { deduplicateTransactions, findOverlappingImports } from '../utils/deduplication'
 import { findSplitConflicts } from './enrichment/enrichers/splitEnricher'
 import { matchSymbolsByIsin } from './symbolMatching'
@@ -101,10 +102,10 @@ export async function runPipeline(
  * would have preferred anyway.
  */
 function mayBeMissedSplit(record: { symbol: string; date: string }, transactions: GenericTransaction[]): boolean {
-  const held = transactions.some(tx => tx.symbol === record.symbol && HOLDING_TYPES.has(tx.type))
+  const held = transactions.some(tx => tx.symbol === record.symbol && HOLDING_TYPES.has(tx.type) && !isCryptoasset(tx))
   if (!held) return false
   const coveredByBroker = transactions.some(tx =>
-    tx.type === 'STOCK_SPLIT' &&
+    tx.type === 'STOCK_SPLIT' && !isCryptoasset(tx) &&
     tx.symbol === record.symbol &&
     hasUsableRatio(tx.ratio) &&
     withinSplitWindow(tx.date, record.date)
@@ -123,9 +124,9 @@ export function findSplitsWithoutRatio(
   transactions: GenericTransaction[]
 ): { id: string; symbol: string; date: string; source: string }[] {
   const usable = transactions.filter(tx => tx.type === 'STOCK_SPLIT' && hasUsableRatio(tx.ratio))
-  const held = new Set(transactions.filter(tx => HOLDING_TYPES.has(tx.type)).map(tx => tx.symbol))
+  const held = new Set(transactions.filter(tx => HOLDING_TYPES.has(tx.type)).map(holdingKey))
   return transactions
-    .filter(tx => tx.type === 'STOCK_SPLIT' && !hasUsableRatio(tx.ratio) && held.has(tx.symbol))
-    .filter(tx => !usable.some(split => split.symbol === tx.symbol && withinSplitWindow(split.date, tx.date)))
+    .filter(tx => tx.type === 'STOCK_SPLIT' && !hasUsableRatio(tx.ratio) && held.has(holdingKey(tx)))
+    .filter(tx => !usable.some(split => holdingKey(split) === holdingKey(tx) && withinSplitWindow(split.date, tx.date)))
     .map(({ id, symbol, date, source }) => ({ id, symbol, date, source }))
 }

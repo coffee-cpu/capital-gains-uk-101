@@ -1,7 +1,6 @@
 import type { DisposalRecord } from '../../types/cgt'
-import type { EnrichedTransaction, GenericTransaction } from '../../types/transaction'
-import { BrokerType } from '../../types/broker'
-import { isFiatCurrency } from '../currencies'
+import type { EnrichedTransaction } from '../../types/transaction'
+import { holdingKey, isCryptoasset } from '../assetIdentity'
 
 /**
  * SA108 figures: how disposals are counted and totalled on the capital gains
@@ -16,12 +15,12 @@ import { isFiatCurrency } from '../currencies'
  *
  * All disposals of the same asset on the same day are a single disposal
  * (TCGA92/S105(1)(a)), so the engine's per-sale records are combined by
- * symbol and date before counting or splitting into gains and losses.
+ * holding and date before counting or splitting into gains and losses.
  */
 export function netSameDayGains(disposals: DisposalRecord[]): number[] {
   const netByDisposal = new Map<string, number>()
   for (const d of disposals) {
-    const key = `${d.disposal.symbol}|${d.disposal.date}`
+    const key = `${holdingKey(d.disposal)}|${d.disposal.date}`
     netByDisposal.set(key, (netByDisposal.get(key) ?? 0) + d.gainOrLossGbp)
   }
   return [...netByDisposal.values()]
@@ -37,28 +36,6 @@ export function splitGainsAndLosses(nets: number[]): { gainsGbp: number; lossesG
 
 
 export type Sa108Category = 'LISTED_SHARES' | 'CRYPTO' | 'OPTIONS'
-
-/** Brokers whose exports are cryptoassets. Transactions carry no asset class. */
-const CRYPTO_SOURCES = new Set<string>([BrokerType.COINBASE, BrokerType.COINBASE_PRO])
-
-/** True for transactions from a crypto exchange's own export */
-export function isCryptoSource(source: string): boolean {
-  return CRYPTO_SOURCES.has(source)
-}
-
-/**
- * Whether a transaction is a cryptoasset, as far as the imported data can tell:
- * - the row says so (Generic CSV asset_class "crypto"), or
- * - it comes from a crypto exchange's export, or
- * - it is priced in a cryptocurrency (a listed share can't be),
- * unless the row explicitly says it is a share. Symbols aren't used: tickers
- * such as ETH are also listed shares.
- */
-export function isCryptoasset(tx: Pick<GenericTransaction, 'source' | 'currency' | 'asset_class'>): boolean {
-  if (tx.asset_class === 'crypto') return true
-  if (tx.asset_class === 'share') return false
-  return isCryptoSource(tx.source) || !isFiatCurrency(tx.currency)
-}
 
 /** Which SA108 section a disposal belongs in, as far as the imported data can tell */
 export function sa108Category(tx: EnrichedTransaction): Sa108Category {

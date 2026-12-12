@@ -196,6 +196,61 @@ function tx(id: string, date: string, type: GenericTransaction['type'], extra: P
   }
 }
 
+describe('shares and cryptoassets with the same ticker', () => {
+  const share = { symbol: 'ETH', asset_class: 'share' } as const
+  const token = { symbol: 'ETH', asset_class: 'crypto' } as const
+  const shareBuy = tx('share-buy', '2024-05-01', 'BUY', { ...share, quantity: 1, price: 10, total: 10 })
+  const shareSale = tx('share-sale', '2024-07-01', 'SELL', { ...share, quantity: 1, price: 15, total: 15 })
+
+  it.each(['2024-05-02', '2024-07-01', '2024-07-31'])('isolates the share sale from a token purchase on %s', async date => {
+    const tokenBuy = tx('crypto-buy', date, 'BUY', { ...token, quantity: 1, price: 2000, total: 2000 })
+    const result = await runPipeline([tokenBuy, shareBuy, shareSale], { autoSplits: false })
+    expect(result!.disposals[0]).toMatchObject({ gainOrLossGbp: 5, matchings: [{ rule: 'SECTION_104' }] })
+    expect([...result!.section104Pools.values()]).toContainEqual(expect.objectContaining({
+      symbol: 'ETH (crypto)', quantity: 1, totalCostGbp: 2000,
+    }))
+    expect(result!.transactions[0].symbol).toBe('ETH')
+  })
+
+  it('keeps identical rows from different asset classes and counts their same-day sales separately', async () => {
+    const result = await runPipeline([
+      { ...shareBuy, id: 'a-1' }, { ...shareBuy, ...token, id: 'b-1' },
+      shareSale, { ...shareSale, ...token, id: 'b-2', price: 7, total: 7 },
+    ], { autoSplits: false })
+    expect(result!.dataNotices!.overlappingRows).toEqual([])
+    expect(result!.taxYearSummaries[0]).toMatchObject({ totalDisposals: 2, totalGainsGbp: 5, totalLossesGbp: -3 })
+  })
+
+  it('applies a community stock split only to the share and skips the lookup for crypto alone', async () => {
+    const tokenBuy = { ...shareBuy, id: 'coin', source: 'Coinbase', asset_class: undefined }
+    const splitSource = { fetchSplitsForYears: vi.fn(async () =>
+      [{ symbol: 'ETH', date: '2024-06-01', ratioFrom: 1, ratioTo: 4 }]) }
+    await runPipeline([tokenBuy], { splitSource })
+    expect(splitSource.fetchSplitsForYears).not.toHaveBeenCalled()
+    const result = await runPipeline([tokenBuy, shareBuy], { splitSource })
+    expect(result!.transactions.slice(0, 2).map(t => t.split_adjusted_quantity)).toEqual([1, 4])
+  })
+
+  it('allows an explicit token split alongside a stock split on the same date', async () => {
+    const result = await runPipeline([
+      shareBuy, { ...shareBuy, ...token, id: 'coin' },
+      tx('share-split', '2024-06-01', 'STOCK_SPLIT', { ...share, ratio: '2:1' }),
+      tx('token-split', '2024-06-01', 'STOCK_SPLIT', { ...token, ratio: '3:1' }),
+    ], { autoSplits: false })
+    expect(result!.transactions.slice(0, 2).map(t => t.split_adjusted_quantity)).toEqual([2, 3])
+    expect(result!.dataNotices!.splitConflicts).toEqual([])
+  })
+
+  it('does not rename a token when a share ticker changes by ISIN', async () => {
+    const isin = 'IE00B3XXRP09'
+    const result = await runPipeline([
+      { ...shareBuy, isin }, { ...shareSale, isin, symbol: 'AB' },
+      { ...shareBuy, ...token, id: 'coin' },
+    ], { autoSplits: false })
+    expect(result!.transactions.map(t => t.symbol)).toEqual(['AB', 'AB', 'ETH'])
+  })
+})
+
 describe('findSplitsWithoutRatio', () => {
   const buy = tx('buy', '2024-01-10', 'BUY')
   const noRatio = tx('split', '2024-06-10', 'STOCK_SPLIT', { ratio: null, quantity: null, price: null, total: null })

@@ -4,7 +4,7 @@ import { MatchingStage } from './pipeline'
 import {
   isAcquisition,
   isDisposal,
-  groupBySymbol,
+  groupByHolding,
   MatchedQuantityTracker,
   matchedAcquisition,
   createMatching,
@@ -49,12 +49,12 @@ export function applyThirtyDayRule(
   // they are created, so remaining-quantity lookups are O(1)
   const tracker = new MatchedQuantityTracker(sameDayMatchings)
 
-  // Group by symbol
-  const bySymbol = groupBySymbol(transactions)
+  // Group by holding
+  const byHolding = groupByHolding(transactions)
 
-  for (const symbolTransactions of bySymbol.values()) {
+  for (const holdingTransactions of byHolding.values()) {
     // Sort by date chronologically
-    const sorted = symbolTransactions.sort((a, b) => a.date.localeCompare(b.date))
+    const sorted = holdingTransactions.sort((a, b) => a.date.localeCompare(b.date))
 
     // Get sells with remaining unmatched quantities
     const sells = sorted.filter(tx => isDisposal(tx))
