@@ -153,12 +153,14 @@ export function parseRatioMultiplier(ratio: string): number {
     throw new Error(`Invalid split ratio format: "${ratio}". Expected format: "new:old" (e.g., "2:1")`)
   }
 
-  const newShares = parseFloat(parts[0])
-  const oldShares = parseFloat(parts[1])
-
-  if (isNaN(newShares) || isNaN(oldShares) || oldShares === 0) {
+  // A zero multiplier would erase every earlier trade. Check both complete
+  // terms and the quotient, which can overflow or underflow even for finite inputs.
+  const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+  const [newShares, oldShares] = parts.map(part => decimal.test(part.trim()) ? Number(part) : NaN)
+  const multiplier = newShares / oldShares
+  if (![newShares, oldShares, multiplier].every(n => Number.isFinite(n) && n > 0)) {
     throw new Error(`Invalid split ratio values: "${ratio}"`)
   }
 
-  return newShares / oldShares
+  return multiplier
 }

@@ -256,6 +256,22 @@ describe('cgt-visualiser CLI', () => {
       expect(report.taxYears.find(y => y.taxYear === '2024/25')!.netGainOrLossGbp).toBe(50)
     })
 
+    it('reports a zero split ratio without erasing earlier disposals', async () => {
+      const file = join(tmp, 'zero-split.csv')
+      writeFileSync(file, [
+        'date,type,symbol,currency,quantity,price,total,fee,split_ratio',
+        '2024-05-01,BUY,ABC,GBP,10,10,100,0,',
+        '2024-07-01,SELL,ABC,GBP,10,15,150,0,',
+        '2024-08-01,STOCK_SPLIT,ABC,GBP,,,,,0:1',
+      ].join('\n'))
+
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(report.taxYears[0]).toMatchObject({ disposals: 1, netGainOrLossGbp: 50 })
+      expect(report.warnings.map(w => w.code)).toContain('SPLIT_WITHOUT_RATIO')
+      expect(code).toBe(3)
+    })
+
     it('warns when stock split records disagree on the ratio', async () => {
       const file = join(tmp, 'splits.csv')
       writeFileSync(file, [
