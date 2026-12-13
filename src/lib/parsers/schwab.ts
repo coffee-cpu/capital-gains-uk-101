@@ -1,6 +1,8 @@
+import type { SkippedRow } from '../../types/brokerDefinition'
+import { parseRowAmounts } from './tradeAmounts'
 import { GenericTransaction, TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
-import { calculateTotal, parseCurrency, parseUSDate } from './parsingUtils'
+import { calculateTotal, parseUSDate } from './parsingUtils'
 
 /**
  * Parsed options symbol data
@@ -21,13 +23,15 @@ interface ParsedOptionsSymbol {
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file (e.g. 'schwab-abc123')
  */
-export function normalizeSchwabTransactions(rows: RawCSVRow[], fileId: string): GenericTransaction[] {
+export function normalizeSchwabTransactions(rows: RawCSVRow[], fileId: string, skippedRows?: SkippedRow[]): GenericTransaction[] {
   const transactions: GenericTransaction[] = []
   let rowIndex = 1
 
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const normalized = normalizeSchwabRow(row, fileId, rowIndex)
-    if (normalized) {
+    if (typeof normalized === 'string') {
+      skippedRows?.push({ row: index + 2, reason: normalized })
+    } else if (normalized) {
       transactions.push(normalized)
       rowIndex++
     }
@@ -63,7 +67,7 @@ function normalizeSchwabRow(
   row: RawCSVRow,
   fileId: string,
   rowIndex: number,
-): GenericTransaction | null {
+): GenericTransaction | string | null {
   const action = row['Action']?.trim()
   const symbol = row['Symbol']?.trim()
   const date = parseSchwabDate(row['Date'])
@@ -92,15 +96,20 @@ function normalizeSchwabRow(
     type = TransactionType.TAX_ON_DIVIDEND
   }
 
-  // Parse numeric values
-  const quantity = parseCurrency(row['Quantity'])
-  // Preserve explicit zero prices on trades, except Stock Plan Activity
-  // where zero is a placeholder for the missing award price.
+  // A blank or zero Stock Plan Activity price means the vest is incomplete.
+  // It stays visible and ignored until the Equity Awards file supplies its price.
   const isStockPlanActivity = action?.toLowerCase() === 'stock plan activity'
-  const parsedPrice = parseCurrency(row['Price'])
-  const price = isStockPlanActivity && parsedPrice === 0 ? null : parsedPrice
-  const fee = parseCurrency(row['Fees & Comm']) || null
-  const amount = parseCurrency(row['Amount']) || null
+  const amounts = parseRowAmounts(type, symbol, {
+    quantity: row['Quantity'],
+    price: isStockPlanActivity && !row['Price']?.trim() ? '0' : row['Price'],
+    fee: row['Fees & Comm'],
+    total: row['Amount'],
+  })
+  if (amounts.kind === 'invalid') return amounts.reason
+  const { quantity } = amounts
+  const price = isStockPlanActivity && amounts.price === 0 ? null : amounts.price
+  const fee = amounts.fee || null
+  const amount = amounts.total || null
 
   // Calculate total (for buys, amount is negative, for sells positive)
   const total = calculateTotal(amount, quantity, price)

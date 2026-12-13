@@ -58,6 +58,57 @@ describe('importCSVText', () => {
     expect(imported.transactions[0]).toMatchObject({ price: 0, quantity: 10 })
   })
 
+  it('checks Trading 212 fills and fee columns before converting pence', () => {
+    const csv = [
+      'Action,Time,ISIN,Ticker,No. of shares,Price / share,Currency (Price / share),Currency conversion fee',
+      'Market buy,2024-05-01,,ABC,10,250,GBX,',
+      'Market sell,2024-06-01,,ABC,10,300,GBX,1O',
+      'Market sell,2024-06-02,,ABC,0,300,GBX,',
+      'Market sell,2024-06-03,,ABC,10,,GBX,',
+    ].join('\n')
+    const { transactions, skippedRows } = importCSVText(csv, 'trading212')
+    expect(transactions).toMatchObject([{ quantity: 10, price: 2.5, total: 25, currency: 'GBP' }])
+    expect(skippedRows).toEqual([
+      { row: 3, reason: 'invalid Currency conversion fee' },
+      { row: 4, reason: 'SELL requires a positive quantity' },
+      { row: 5, reason: 'SELL requires a non-negative price' },
+    ])
+  })
+
+  it('checks Freetrade order direction and costs while retaining free shares', () => {
+    const csv = [
+      'Title,Type,Timestamp,Buy / Sell,Ticker,ISIN,Order Type,Quantity,Price per Share in Account Currency,Stamp Duty,FX Fee Amount',
+      'Acme,FREESHARE_ORDER,2024-01-01,,ABC,,,1,,,',
+      'Acme,ORDER,2024-01-02,,ABC,,,3,2,,',
+      'Acme,ORDER,2024-01-03,BUY,ABC,,,3,2,1O,',
+      'Acme,ORDER,2024-01-04,SELL,ABC,,,3,2,,invalid',
+    ].join('\n')
+    const { transactions, skippedRows } = importCSVText(csv, 'freetrade')
+    expect(transactions).toMatchObject([{ type: 'BUY', quantity: 1, price: 0, total: 0 }])
+    expect(skippedRows).toEqual([
+      { row: 3, reason: 'ORDER requires BUY or SELL' },
+      { row: 4, reason: 'invalid Stamp Duty' },
+      { row: 5, reason: 'invalid FX Fee Amount' },
+    ])
+  })
+
+  it('accepts formatted Revolut amounts and reports partial numbers and missing tickers', () => {
+    const csv = [
+      'Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate',
+      '2024-05-01,ABC,BUY - MARKET,10,USD 125.00,"(USD 1,250.00)",USD,1.25',
+      '2024-05-02,ABC,SELL - MARKET,1O,$125.00,1250,USD,1.25',
+      '2024-05-03,ABC,SELL - MARKET,10,$125.00,"1,25",USD,1.25',
+      '2024-05-04,,SELL - MARKET,10,$125.00,1250,USD,1.25',
+    ].join('\n')
+    const { transactions, skippedRows } = importCSVText(csv, 'revolut')
+    expect(transactions).toMatchObject([{ quantity: 10, price: 125, total: -1250 }])
+    expect(skippedRows).toEqual([
+      { row: 3, reason: 'SELL requires a positive quantity' },
+      { row: 4, reason: 'invalid SELL total' },
+      { row: 5, reason: 'SELL requires a symbol' },
+    ])
+  })
+
   it('strips a UTF-8 byte order mark before detection', () => {
     const text = readExample('/examples/schwab-transactions-example.csv')
 

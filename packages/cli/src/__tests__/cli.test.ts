@@ -385,6 +385,21 @@ describe('cgt-visualiser CLI', () => {
       expect(warning!.message).toContain('row 3: unrecognised type "SEL"')
     })
 
+    it('fails strict mode for a Schwab price with a numeric prefix', async () => {
+      const file = join(tmp, 'schwab.csv')
+      writeFileSync(file, [
+        'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+        '05/01/2024,Buy,ABC,ABC,10,$1O,$0,-$100',
+        '07/01/2024,Sell,ABC,ABC,10,$15,$0,$150',
+      ].join('\n'))
+
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message).toContain('row 2: BUY requires a non-negative price')
+      expect(report.taxYears[0]).toMatchObject({ incompleteDisposals: 1, netGainOrLossGbp: 0 })
+    })
+
     it('does not turn a blank purchase price into a zero-cost acquisition', async () => {
       const file = join(tmp, 'missing-price.csv')
       writeFileSync(file, [

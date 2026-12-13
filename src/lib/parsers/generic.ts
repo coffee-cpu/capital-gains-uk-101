@@ -1,7 +1,7 @@
 import { GenericTransaction, TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
-import { parseNumber } from './parsingUtils'
+import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
 import { isFiatCurrency } from '../currencies'
 
 /**
@@ -98,26 +98,17 @@ function normalizeGenericRow(
     return `unrecognised asset_class "${row['asset_class']?.trim()}" (use share or crypto)`
   }
 
-  const isTrade = type === TransactionType.BUY || type === TransactionType.SELL
-  const readNumber = isTrade ? parseTradeNumber : parseNumber
   const name = row['name']?.trim() || null
-  const quantity = readNumber(row['quantity']) ?? null
-  let price = readNumber(row['price']) ?? null
-  const total = readNumber(row['total']) ?? null
-  let fee = readNumber(row['fee']) ?? null
-  if (isTrade) {
-    if (!symbol) return `${type} requires a symbol`
-    if (quantity === null || quantity <= 0) return `${type} requires a positive quantity`
-    // Coinbase Pro exports the quote leg in its own units (e.g. ETH in
-    // ETH). One unit costs one unit. GBP conversion still requires a rate.
-    if (!row['price']?.trim() && asset_class === 'crypto' && symbol === currency &&
-        !isFiatCurrency(currency) && total === quantity) {
-      price = 1
-    }
-    if (price === null || price < 0) return `${type} requires a non-negative price`
-    if (row['total']?.trim() && total === null) return `invalid ${type} total`
-    if (row['fee']?.trim() && fee === null) return `invalid ${type} fee`
-  }
+  // A Coinbase Pro quote leg in its own units (e.g. ETH in ETH) costs one
+  // unit per unit. This exception applies only when the amount confirms it.
+  const quoteLeg = (type === 'BUY' || type === 'SELL') && !row['price']?.trim() && asset_class === 'crypto' && symbol === currency &&
+    !isFiatCurrency(currency) && parseTradeNumber(row['total']) === parseTradeNumber(row['quantity'])
+  const amounts = parseRowAmounts(type, symbol, {
+    quantity: row['quantity'], price: quoteLeg ? '1' : row['price'], total: row['total'], fee: row['fee'],
+  })
+  if (amounts.kind === 'invalid') return amounts.reason
+  const { quantity, price, total } = amounts
+  let { fee } = amounts
 
   const grossDividend = parseTradeNumber(row['gross_dividend'])
   const withholdingTax = parseTradeNumber(row['withholding_tax'])
@@ -162,26 +153,6 @@ function normalizeGenericRow(
     ...(isin && { isin }),
     ...(asset_class && { asset_class }),
   }
-}
-
-/**
- * Generic trades may be hand-edited. Require a complete decimal, including
- * any thousands groups, before removing formatting. Small quantities can
- * be in scientific notation when exported by transactionsToGenericCSV.
- */
-function parseTradeNumber(value: string | undefined): number | undefined {
-  if (!value?.trim()) return undefined
-  const text = value.trim()
-    .replace(/^[A-Z]{3}|[A-Z]{3}$/g, code => isFiatCurrency(code) || code === 'GBX' ? '' : code)
-    .trim()
-    .replace(/^([+-]?)[$£€]\s*/, '$1')
-    .replace(/[$£€]$/, '').trim()
-    .replace(/^\(([^()]+)\)$/, '-$1')
-  const decimal = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
-  if (!decimal.test(text)) return undefined
-  const parsed = Number(text.replaceAll(',', ''))
-  if (parsed === 0 && /[1-9]/.test(text.split(/[eE]/)[0])) return undefined
-  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 /** Accepted asset_class values (lower case) */

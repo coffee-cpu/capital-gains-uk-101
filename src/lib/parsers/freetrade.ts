@@ -1,3 +1,5 @@
+import type { SkippedRow } from '../../types/brokerDefinition'
+import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
 import { GenericTransaction, TransactionType } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { parseISODate, parseNumber } from './parsingUtils'
@@ -7,13 +9,15 @@ import { parseISODate, parseNumber } from './parsingUtils'
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file (e.g. 'freetrade-abc123')
  */
-export function normalizeFreetradeTransactions(rows: RawCSVRow[], fileId: string): GenericTransaction[] {
+export function normalizeFreetradeTransactions(rows: RawCSVRow[], fileId: string, skippedRows?: SkippedRow[]): GenericTransaction[] {
   const transactions: GenericTransaction[] = []
   let rowIndex = 1
 
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const normalized = normalizeFreetradeRow(row, fileId, rowIndex)
-    if (normalized) {
+    if (typeof normalized === 'string') {
+      skippedRows?.push({ row: index + 2, reason: normalized })
+    } else if (normalized) {
       transactions.push(normalized)
       rowIndex++
     }
@@ -25,7 +29,7 @@ export function normalizeFreetradeTransactions(rows: RawCSVRow[], fileId: string
 /**
  * Normalize a single Freetrade row
  */
-function normalizeFreetradeRow(row: RawCSVRow, fileId: string, rowIndex: number): GenericTransaction | null {
+function normalizeFreetradeRow(row: RawCSVRow, fileId: string, rowIndex: number): GenericTransaction | string | null {
   const type = row['Type']?.trim()
   const title = row['Title']?.trim()
   const timestamp = row['Timestamp']?.trim()
@@ -91,43 +95,32 @@ function parseOrderTransaction(
   ticker: string,
   isin: string,
   isFreeShare = false
-): GenericTransaction | null {
-  const buySell = row['Buy / Sell']?.trim()
-  const quantity = parseNumber(row['Quantity']) ?? null
+): GenericTransaction | string {
+  const type = isFreeShare ? TransactionType.BUY : row['Buy / Sell']?.trim()
+  if (type !== 'BUY' && type !== 'SELL') return 'ORDER requires BUY or SELL'
   const accountCurrency = row['Account Currency']?.trim() || 'GBP'
-
-  // For free shares, price and amount are £0 (no acquisition cost per HMRC)
-  let pricePerShare: number | null
-  let totalAmount: number | null
-  let stampDuty: number | null
-  let fxFeeAmount: number | null
-
-  if (isFreeShare) {
-    pricePerShare = 0
-    totalAmount = 0
-    stampDuty = 0
-    fxFeeAmount = 0
-  } else {
-    pricePerShare = parseNumber(row['Price per Share in Account Currency']) ?? null
-    totalAmount = parseNumber(row['Total Amount']) ?? null
-    stampDuty = parseNumber(row['Stamp Duty']) ?? null
-    fxFeeAmount = parseNumber(row['FX Fee Amount']) ?? null
-  }
-
-  // Determine if this is a buy or sell (free shares are always BUY)
-  const isBuy = isFreeShare || buySell === 'BUY'
-  const type = isBuy ? TransactionType.BUY : TransactionType.SELL
+  const amounts = parseRowAmounts(type, ticker, {
+    quantity: row['Quantity'],
+    price: isFreeShare ? '0' : row['Price per Share in Account Currency'],
+    total: isFreeShare ? '0' : row['Total Amount'],
+  })
+  if (amounts.kind === 'invalid') return amounts.reason
+  const { quantity, price: pricePerShare, total: totalAmount } = amounts
+  const stampDuty = isFreeShare ? 0 : parseTradeNumber(row['Stamp Duty'])
+  const fxFeeAmount = isFreeShare ? 0 : parseTradeNumber(row['FX Fee Amount'])
+  if (row['Stamp Duty']?.trim() && stampDuty === undefined) return 'invalid Stamp Duty'
+  if (row['FX Fee Amount']?.trim() && fxFeeAmount === undefined) return 'invalid FX Fee Amount'
 
   // Combine stamp duty and FX fees (both are allowable costs per HMRC CG15250)
   let totalFee: number | null = null
   const feeNotes: string[] = []
 
-  if (stampDuty !== null && stampDuty > 0) {
+  if (stampDuty !== undefined && stampDuty > 0) {
     totalFee = stampDuty
     feeNotes.push(`Stamp Duty: ${stampDuty}`)
   }
 
-  if (fxFeeAmount !== null && fxFeeAmount > 0) {
+  if (fxFeeAmount !== undefined && fxFeeAmount > 0) {
     totalFee = totalFee !== null ? totalFee + fxFeeAmount : fxFeeAmount
     feeNotes.push(`FX Fee: ${fxFeeAmount}`)
   }
