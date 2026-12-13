@@ -1,3 +1,4 @@
+import { ibStatementRows, replayIBOptions } from './ibOptions'
 import { ambiguousAssetRows, holdingKey, isCryptoasset } from './assetIdentity'
 import { deduplicateTransactions, findOverlappingImports } from '../utils/deduplication'
 import { findSplitConflicts } from './enrichment/enrichers/splitEnricher'
@@ -12,6 +13,8 @@ import { CGTCalculationResult } from '../types/cgt'
 import { GenericTransaction } from '../types/transaction'
 
 export interface PipelineOptions {
+  /** As-of date for inferred IB option expiries (YYYY-MM-DD, defaults to today in UTC) */
+  referenceDate?: string
   /** The FX source to use for currency conversion */
   fxSource?: FXSource
   /** Whether to auto-fetch stock splits from community data */
@@ -46,9 +49,11 @@ export async function runPipeline(
 
   // Drop rows repeated across overlapping imports (kept for reporting), then
   // incomplete Stock Plan Activity when Equity Awards data exists
-  const { kept, removed: overlappingRows, overlaps: importOverlaps } = findOverlappingImports(rawTransactions)
+  const { kept, removed: overlappingRows, overlaps: importOverlaps } = findOverlappingImports(ibStatementRows(rawTransactions))
 
-  const deduplicated = deduplicateTransactions(kept)
+  // An IB opening and its close can be in different statements. Infer the
+  // position and any expiry only after repeated broker rows are removed.
+  const deduplicated = replayIBOptions(deduplicateTransactions(kept), options.referenceDate)
 
   // Inject auto-fetched stock splits (not persisted, regenerated each run).
   // Looked up under the brokers' own tickers, which is what split data uses,

@@ -1,3 +1,4 @@
+import { replayIBOptions } from '../../ibOptions'
 import { describe, it, expect } from 'vitest'
 import { normalizeInteractiveBrokersTransactions, preprocessInteractiveBrokersCSV } from '../interactiveBrokers'
 import { TransactionType } from '../../../types/transaction'
@@ -310,7 +311,7 @@ describe('Interactive Brokers Parser', () => {
       ]
 
       const skippedRows: SkippedRow[] = []
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', undefined, skippedRows)
+      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', skippedRows)
 
       expect(result).toHaveLength(1) // Only the stock, not the bond
       expect(result[0].symbol).toBe('VUSD')
@@ -341,7 +342,7 @@ describe('Interactive Brokers Parser', () => {
       ]
 
       const skippedRows: SkippedRow[] = []
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', undefined, skippedRows)
+      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', skippedRows)
 
       expect(result).toHaveLength(0)
       expect(skippedRows).toHaveLength(1)
@@ -691,7 +692,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result).toHaveLength(1)
       expect(result[0]).toMatchObject({
@@ -722,7 +723,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2023-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2023-01-01')
 
       expect(result).toHaveLength(1)
       expect(result[0]).toMatchObject({
@@ -750,7 +751,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result[0].type).toBe(TransactionType.OPTIONS_BUY_TO_OPEN)
     })
@@ -783,7 +784,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result).toHaveLength(2)
       expect(result[0].type).toBe(TransactionType.OPTIONS_SELL_TO_OPEN)
@@ -816,7 +817,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result[0].type).toBe(TransactionType.OPTIONS_BUY_TO_OPEN)
       expect(result[1].type).toBe(TransactionType.OPTIONS_SELL_TO_CLOSE)
@@ -848,7 +849,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result[1].type).toBe(TransactionType.OPTIONS_ASSIGNED)
     })
@@ -868,7 +869,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result).toHaveLength(0)
     })
@@ -890,7 +891,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2024-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2024-01-01')
 
       expect(result).toHaveLength(2)
       const expired = result.find(t => t.type === TransactionType.OPTIONS_EXPIRED)
@@ -922,7 +923,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2024-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2024-01-01')
 
       expect(result).toHaveLength(2)
       const expired = result.find(t => t.type === TransactionType.OPTIONS_EXPIRED)
@@ -957,7 +958,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2024-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2024-01-01')
 
       expect(result).toHaveLength(2)
       expect(result.some(t => t.type === TransactionType.OPTIONS_EXPIRED)).toBe(false)
@@ -978,7 +979,7 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2025-01-01')
+      const result = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2025-01-01')
 
       expect(result).toHaveLength(1)
       expect(result.some(t => t.type === TransactionType.OPTIONS_EXPIRED)).toBe(false)
@@ -1000,11 +1001,11 @@ describe('Interactive Brokers Parser', () => {
       ]
 
       // Reference date before expiration — no synthetic row
-      const beforeExp = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2023-12-31')
+      const beforeExp = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2023-12-31')
       expect(beforeExp.some(t => t.type === TransactionType.OPTIONS_EXPIRED)).toBe(false)
 
       // Reference date after expiration — synthetic row injected
-      const afterExp = normalizeInteractiveBrokersTransactions(rows, 'test-file', '2024-02-01')
+      const afterExp = replayIBOptions(normalizeInteractiveBrokersTransactions(rows, 'test-file'), '2024-02-01')
       expect(afterExp.some(t => t.type === TransactionType.OPTIONS_EXPIRED)).toBe(true)
     })
 

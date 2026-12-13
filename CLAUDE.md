@@ -236,8 +236,7 @@ IDs must be unique within a session. Pattern: `${fileId}-${rowIndex}` where:
 - `fileId`: Unique identifier for the uploaded file (`createFileId` in `src/lib/import.ts`: SHA-256 of the original bytes, with legacy name-size IDs retained in saved sessions)
 - `rowIndex`: Sequential number starting from 1. Most parsers use the data row's number; parsers that emit
   more than one transaction per row (Coinbase, Coinbase Pro) use a running counter instead
-- Synthetic rows a parser adds that have no row of their own get a marker, e.g. Interactive Brokers'
-  options expiries: `${fileId}-exp-${rowIndex}`
+- Interactive Brokers option trades are stored by side. After deduplication the pipeline derives opening/closing legs and expiries. Old saved `${fileId}-exp-${rowIndex}` expiries are discarded on replay.
 - A row's `source` is its broker's `BrokerType` value (e.g. `BrokerType.SCHWAB`). Code that depends on the
   broker compares against `BrokerType`, never a typed-out name
 
