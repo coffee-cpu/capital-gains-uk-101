@@ -30,6 +30,8 @@ export interface MatchingResult {
   quantityMatched: number
   /** Total cost basis in GBP for the matched quantity */
   totalCostBasisGbp: number
+  /** Exchange-rate sources in the pool average at the time of this disposal. */
+  poolFxSources?: string[]
   /**
    * True when the matched cost includes an acquisition with no GBP exchange
    * rate (valued at £0). Set by the Section 104 stage when the pool holds such

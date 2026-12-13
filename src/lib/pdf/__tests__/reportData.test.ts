@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dividendLines, fxSourcesUsed, poolBalancesAt, sa108Category, sa108Rows } from '../reportData'
+import { dividendLines, fxSourcesUsed, hasMissingFx, findReportDataIssues, poolBalancesAt, sa108Category, sa108Rows } from '../reportData'
 import type { DisposalRecord, Section104Pool, TaxYearSummary } from '../../../types/cgt'
 import type { EnrichedTransaction } from '../../../types/transaction'
 import { calculateCGT } from '../../cgt/engine'
@@ -150,12 +150,41 @@ describe('poolBalancesAt', () => {
 })
 
 describe('fxSourcesUsed', () => {
+  it('keeps earlier sources through partial sales and forgets them when the pool empties', () => {
+    const { disposals } = calculateCGT([
+      tx({ id: 'b1', date: '2023-05-01', tax_year: '2023/24', type: 'BUY', currency: 'USD', fx_source: 'First' }),
+      tx({ id: 's1', date: '2024-05-01', quantity: 5 }),
+      tx({ id: 'b2', date: '2024-07-01', type: 'BUY', currency: 'EUR', fx_source: 'Second' }),
+      tx({ id: 's2', date: '2024-08-01', quantity: 15 }),
+      tx({ id: 'b3', date: '2024-10-01', type: 'BUY' }),
+      tx({ id: 's3', date: '2024-11-01' }),
+    ])
+    expect(disposals.map(d => fxSourcesUsed(summary2024, [d], []))).toEqual([
+      ['First'], ['First', 'Second'], [],
+    ])
+  })
+
+  it('flags a missing pooled rate on the sale and counts a failed sale only once', () => {
+    const failed = { currency: 'USD', fx_source: 'Failed', fx_error: 'no rate', price_gbp: null }
+    const { disposals, transactions, section104Pools } = calculateCGT([
+      tx({ id: 'b', type: 'BUY', ...failed }),
+      tx({ id: 's1', date: '2024-06-01', quantity: 5 }),
+      tx({ id: 's2', date: '2024-07-01', quantity: 5, ...failed }),
+      tx({ id: 'new', type: 'BUY', date: '2024-10-01' }),
+      tx({ id: 's3', date: '2024-11-01' }),
+    ])
+    expect(hasMissingFx(disposals[0])).toBe(true)
+    expect(fxSourcesUsed(summary2024, disposals, transactions)).toEqual([])
+    expect(findReportDataIssues(summary2024, disposals, transactions, section104Pools).missingFx).toEqual([{ currency: 'USD', count: 2 }])
+    expect(findReportDataIssues(summary2024, [disposals[2]], transactions, section104Pools).missingFx).toEqual([])
+  })
+
   it('lists the rate sources behind disposals, matched acquisitions and income, skipping GBP', () => {
     const sell = tx({ id: 's', currency: 'USD', fx_source: 'HMRC Monthly Exchange Rates' })
     const disposal = record(sell, 50, 40)
     disposal.matchings = [{
       disposal: sell,
-      rule: 'SECTION_104',
+      rule: '30_DAY',
       quantityMatched: 10,
       totalCostBasisGbp: 40,
       acquisitions: [{ transaction: tx({ id: 'b', type: 'BUY', currency: 'EUR', fx_source: 'European Central Bank (via Frankfurter)' }), quantityMatched: 10, costBasisGbp: 40 }],
@@ -175,7 +204,7 @@ describe('fxSourcesUsed', () => {
     const disposal = record(sell, 50, 40)
     disposal.matchings = [{
       disposal: sell,
-      rule: 'SECTION_104',
+      rule: '30_DAY',
       quantityMatched: 10,
       totalCostBasisGbp: 40,
       acquisitions: [{ transaction: tx({ id: 'b', type: 'BUY', currency: 'USD', fx_source: 'HMRC Monthly Exchange Rates (2015-2020 archive)' }), quantityMatched: 10, costBasisGbp: 40 }],
