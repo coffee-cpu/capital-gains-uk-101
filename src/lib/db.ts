@@ -209,8 +209,9 @@ async function salvageUserData(): Promise<{ transactions: GenericTransaction[]; 
  * `${fileId}-${rowIndex}`, so the separator is part of the prefix: without it
  * `abc_csv-12` would match the rows of `abc_csv-123`.
  */
-export async function isFileImported(fileId: string): Promise<boolean> {
-  if (await db.imported_files.get(fileId)) return true
+export async function isFileImported(fileId: string, { ignoreSample = false } = {}): Promise<boolean> {
+  const file = await db.imported_files.get(fileId)
+  if (file) return !(ignoreSample && file.isSample)
   return (await db.transactions.where('id').startsWith(`${fileId}-`).count()) > 0
 }
 
