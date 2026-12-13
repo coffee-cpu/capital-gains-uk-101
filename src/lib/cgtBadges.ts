@@ -1,4 +1,3 @@
-import { holdingKey } from './assetIdentity'
 import { EnrichedTransaction, MatchingRule } from '../types/transaction'
 import { DisposalRecord, Section104Pool } from '../types/cgt'
 import type { HelpContext } from '../utils/helpContent'
@@ -38,7 +37,8 @@ export interface BadgeIndex {
   disposalsById: Map<string, DisposalRecord>
   /** For each acquisition: quantity matched under each rule */
   acquisitionMatches: Map<string, Map<MatchingRule, number>>
-  section104Pools: Map<string, Section104Pool>
+  /** Balance immediately after each acquisition, keyed by transaction ID */
+  poolBuys: Map<string, Section104Pool['history'][number]>
 }
 
 export function buildBadgeIndex(
@@ -62,7 +62,13 @@ export function buildBadgeIndex(
     }
   }
 
-  return { disposalsById, acquisitionMatches, section104Pools }
+  const poolBuys: BadgeIndex['poolBuys'] = new Map()
+  for (const pool of section104Pools.values()) {
+    for (const entry of pool.history) {
+      if (entry.type === 'BUY') poolBuys.set(entry.transactionId, entry)
+    }
+  }
+  return { disposalsById, acquisitionMatches, poolBuys }
 }
 
 /**
@@ -141,7 +147,7 @@ function acquisitionBadges(tx: EnrichedTransaction, index: BadgeIndex): CGTBadge
   // Whatever wasn't matched by the earlier rules went into the Section 104 pool
   const remaining = (tx.split_adjusted_quantity ?? tx.quantity ?? 0) - totalMatched
   if (remaining > 0) {
-    const pool = tx.symbol ? poolAfterBuy(tx.id, index.section104Pools.get(holdingKey(tx))) : null
+    const pool = tx.symbol ? poolAfterBuy(index.poolBuys.get(tx.id)) : null
     const units = getUnitLabel(tx)
     const title = pool
       ? `Section 104: ${quantityText(remaining, tx)} added to pool (new balance: ${formatQuantity(pool.quantity)}` +
@@ -154,8 +160,7 @@ function acquisitionBadges(tx: EnrichedTransaction, index: BadgeIndex): CGTBadge
 }
 
 /** Pool balance right after this buy was added */
-function poolAfterBuy(txId: string, pool: Section104Pool | undefined) {
-  const entry = pool?.history?.find(h => h.transactionId === txId && h.type === 'BUY')
+function poolAfterBuy(entry: Section104Pool['history'][number] | undefined) {
   if (!entry) return null
   return {
     quantity: entry.balanceQuantity,
