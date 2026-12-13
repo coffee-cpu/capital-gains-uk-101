@@ -59,6 +59,15 @@ export function CSVImporter() {
       const text = new TextDecoder().decode(bytes)
       const { broker, transactions: parsed, skippedRows } = importCSVText(text, fileId)
 
+      // A pre-digest session has no original bytes to compare. Re-parsing
+      // the same export can add fields (e.g. ISIN), defeating row overlap.
+      const legacyId = `${file.name.replace(/[^a-z0-9]/gi, '_')}-${file.size}`
+      if (!isSample && await isFileImported(legacyId) && !window.confirm(
+        `A saved import matches "${file.name}" by name and size. It predates content checks, so importing it again could double count trades. Choose OK only if this is a different file.`
+      )) {
+        return { success: true, message: `"${file.name}" skipped to avoid a possible duplicate`, count: 0 }
+      }
+
       // Add import timestamp
       const importedAt = new Date().toISOString()
       const transactions = parsed.map(tx => ({ ...tx, imported_at: importedAt }))

@@ -199,6 +199,35 @@ test.describe('Duplicate file detection', () => {
     return Buffer.from(base + 'x'.repeat(size - Buffer.byteLength(base) - 1) + '\n')
   }
 
+  test('asks before reimporting a legacy file even if the parser now adds an ISIN', async ({ page }) => {
+    await page.goto('/')
+    const input = page.locator('input[type="file"]')
+    await expect(page.getByTestId('load-sample')).toBeVisible()
+    const csv = Buffer.from('date,type,symbol,currency,quantity,price,isin\n2024-06-10,BUY,ACME,GBP,10,5,US0378331005\n')
+    await page.evaluate(size => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('cgt-visualizer')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('transactions', 'readwrite')
+        tx.objectStore('transactions').add({
+          id: `acme_csv-${size}-1`, source: 'Generic CSV', symbol: 'ACME', date: '2024-06-10',
+          type: 'BUY', quantity: 10, price: 5, currency: 'GBP', total: null, fee: null, notes: null, name: null,
+        })
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => reject(tx.error)
+      }
+    }), csv.length)
+    const file = { name: 'acme.csv', mimeType: 'text/csv', buffer: csv }
+    page.once('dialog', dialog => dialog.dismiss())
+    await input.setInputFiles(file)
+    await expect(page.getByText(/skipped to avoid a possible duplicate/)).toBeVisible()
+    await expect(page.getByText('1 total', { exact: true })).toBeVisible()
+    page.once('dialog', dialog => dialog.accept())
+    await input.setInputFiles(file)
+    await expect(page.getByText('2 total', { exact: true })).toBeVisible()
+  })
+
   test('keeps different contents with identical names and sizes, and skips a renamed copy', async ({ page }) => {
     await page.goto('/')
     const fileInput = page.locator('input[type="file"]')
