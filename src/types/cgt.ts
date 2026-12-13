@@ -220,7 +220,7 @@ export interface DataNotices {
   importedFiles?: ImportDetails[]
   /**
    * Rows dropped because an identical row from the same broker appeared in
-   * another imported file (see removeOverlappingImports)
+   * another imported file (see findOverlappingImports)
    */
   overlappingRows: GenericTransaction[]
   /** The same rows summarised per pair of files */

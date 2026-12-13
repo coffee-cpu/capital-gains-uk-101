@@ -4,6 +4,7 @@ import { MatchingStage } from './pipeline'
 import {
   isAcquisition,
   isDisposal,
+  groupBy,
   groupByHolding,
   MatchedQuantityTracker,
   matchedAcquisition,
@@ -56,24 +57,22 @@ export function applyThirtyDayRule(
     // Sort by date chronologically
     const sorted = holdingTransactions.sort((a, b) => a.date.localeCompare(b.date))
 
-    // Get sells with remaining unmatched quantities
-    const sells = sorted.filter(tx => isDisposal(tx))
+    // Group once, preserving chronological order and the input order of each day's fills.
+    const buyDays = [...groupBy(sorted.filter(isAcquisition), tx => tx.date).values()]
+    let firstDay = 0
+    for (const sell of sorted) {
+      if (!isDisposal(sell) || tracker.getRemaining(sell) <= 0) continue
 
-    for (const sell of sells) {
-      const remainingSellQuantity = tracker.getRemaining(sell)
-      if (remainingSellQuantity <= 0) {
-        continue
+      // Sales only move forward. Past and exhausted days can never match again.
+      // Leave a partially used day available for the next sale.
+      while (firstDay < buyDays.length) {
+        const day = buyDays[firstDay]
+        if (day[0].date > sell.date && day.some(buy => tracker.getRemaining(buy) > 0)) break
+        firstDay++
       }
+      if (firstDay === buyDays.length) break
 
-      // Find buys within 30 days AFTER this sell
-      const matchingBuys = findBuysWithin30Days(sell, sorted, tracker)
-
-      if (matchingBuys.length === 0) {
-        continue
-      }
-
-      // Match the sell against the buys
-      const matching = matchSellAgainstBuys(sell, matchingBuys, remainingSellQuantity, tracker)
+      const matching = matchSellAgainstBuys(sell, buyDays, firstDay, tracker)
       if (matching) {
         matchings.push(matching)
         tracker.add(matching)
@@ -84,54 +83,14 @@ export function applyThirtyDayRule(
   return matchings
 }
 
-/**
- * Find buy transactions within 30 days after a sell
- */
-function findBuysWithin30Days(
-  sell: EnrichedTransaction,
-  sortedTransactions: EnrichedTransaction[],
-  tracker: MatchedQuantityTracker
-): EnrichedTransaction[] {
-  // ISO dates compare correctly as strings; avoid Date objects so the
-  // window doesn't shift across a DST change in the user's timezone
-  const lastEligibleDate = addDaysToISODate(sell.date, 30)
-
-  const matchingBuys: EnrichedTransaction[] = []
-
-  for (const tx of sortedTransactions) {
-    if (!isAcquisition(tx)) {
-      continue
-    }
-
-    // Must be after the sell date (not including the sell date itself)
-    if (tx.date <= sell.date) {
-      continue
-    }
-
-    // Must be within 30 days
-    if (tx.date > lastEligibleDate) {
-      break // Since transactions are sorted, we can stop here
-    }
-
-    // Must have remaining unmatched quantity
-    if (tracker.getRemaining(tx) > 0) {
-      matchingBuys.push(tx)
-    }
-  }
-
-  return matchingBuys
-}
-
-/**
- * Match a sell against available buys within 30-day window
- */
 function matchSellAgainstBuys(
   sell: EnrichedTransaction,
-  buys: EnrichedTransaction[],
-  sellQuantity: number,
+  buyDays: EnrichedTransaction[][],
+  firstDay: number,
   tracker: MatchedQuantityTracker
 ): MatchingResult | null {
-  let remainingSellQuantity = sellQuantity
+  const lastEligibleDate = addDaysToISODate(sell.date, 30)
+  let remainingSellQuantity = tracker.getRemaining(sell)
   const acquisitions: MatchingResult['acquisitions'] = []
 
   // Match against buys in chronological order (FIFO by day). Buys on the
@@ -139,10 +98,9 @@ function matchSellAgainstBuys(
   // on them pro rata at the day's average cost. The split uses each buy's
   // remaining quantity, which equals the day's original mix unless an
   // earlier rule (e.g. a short-sell cover) consumed one buy on its own.
-  for (const dayBuys of groupConsecutiveByDate(buys)) {
-    if (remainingSellQuantity <= QUANTITY_EPSILON) {
-      break
-    }
+  for (let i = firstDay; i < buyDays.length; i++) {
+    const dayBuys = buyDays[i]
+    if (dayBuys[0].date > lastEligibleDate || remainingSellQuantity <= QUANTITY_EPSILON) break
 
     const available = tracker.withRemaining(dayBuys)
     const dayAvailable = available.reduce((sum, item) => sum + item.available, 0)
@@ -167,22 +125,6 @@ function matchSellAgainstBuys(
   }
 
   return null
-}
-
-/**
- * Split date-sorted transactions into runs that share the same date
- */
-function groupConsecutiveByDate(sorted: EnrichedTransaction[]): EnrichedTransaction[][] {
-  const groups: EnrichedTransaction[][] = []
-  for (const tx of sorted) {
-    const current = groups[groups.length - 1]
-    if (current && current[0].date === tx.date) {
-      current.push(tx)
-    } else {
-      groups.push([tx])
-    }
-  }
-  return groups
 }
 
 /**

@@ -43,16 +43,8 @@ function overlapKey(tx: GenericTransaction): string {
  *
  * Limitation: two separate accounts at the same broker, imported as separate
  * files, that make exactly the same trade on the same day will be merged.
- */
-export function removeOverlappingImports(transactions: GenericTransaction[]): GenericTransaction[] {
-  return findOverlappingImports(transactions).kept
-}
-
-/**
- * Splits transactions into the rows kept and the rows removed as overlapping
- * imports (see removeOverlappingImports), so the removed rows can be shown to
- * the user. `overlaps` summarises them per pair of files: which file's copy
- * was dropped, which was kept, how many rows and their date range.
+ *
+ * Returns kept and dropped rows with a summary per pair of overlapping files.
  */
 export function findOverlappingImports(
   transactions: GenericTransaction[]
@@ -117,11 +109,13 @@ export function findOverlappingImports(
   }
 }
 
+/** Keep the overlap diagnostics before filtering superseded Stock Plan Activity. */
+export function deduplicateTransactions(allTransactions: GenericTransaction[]) {
+  const { kept, removed: overlappingRows, overlaps: importOverlaps } = findOverlappingImports(allTransactions)
+  return { transactions: removeSupersededStockPlanActivity(kept), overlappingRows, importOverlaps }
+}
+
 /**
- * Deduplicates transactions: removes rows repeated across overlapping imports
- * (see removeOverlappingImports), then removes Stock Plan Activity
- * transactions when there are corresponding Equity Awards transactions.
- *
  * Stock Plan Activity transactions appear in the standard Schwab export, often with
  * missing price data (though users may manually add prices). When users also import
  * the Equity Awards file, we have more complete data for those same transactions.
@@ -136,9 +130,7 @@ export function findOverlappingImports(
  * @param transactions Array of all loaded transactions
  * @returns Array with Stock Plan Activity removed when Equity Awards coverage exists
  */
-export function deduplicateTransactions(allTransactions: GenericTransaction[]): GenericTransaction[] {
-  const transactions = removeOverlappingImports(allTransactions)
-
+function removeSupersededStockPlanActivity(transactions: GenericTransaction[]): GenericTransaction[] {
   // Helper function to check if a Stock Plan Activity transaction has Equity Awards coverage
   const hasEquityAwardsCoverage = (tx: GenericTransaction) => {
     if (!tx.symbol) return false

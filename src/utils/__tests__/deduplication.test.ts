@@ -39,7 +39,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('equity-1')
@@ -61,7 +61,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('equity-1')
@@ -83,7 +83,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -104,7 +104,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -128,7 +128,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('equity-1')
@@ -146,7 +146,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('schwab-1')
@@ -171,7 +171,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -193,7 +193,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('equity-1')
@@ -217,7 +217,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(1)
       expect(result[0].id).toBe('equity-1')
@@ -242,7 +242,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -264,7 +264,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -283,7 +283,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -302,7 +302,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(2)
     })
@@ -349,7 +349,7 @@ describe('deduplicateTransactions', () => {
         }),
       ]
 
-      const result = deduplicateTransactions(transactions)
+      const { transactions: result } = deduplicateTransactions(transactions)
 
       expect(result).toHaveLength(3)
       expect(result.map(t => t.id).sort()).toEqual(['equity-1', 'schwab-2', 'schwab-3'])
@@ -377,19 +377,22 @@ describe('overlapping imports', () => {
       trade('all_csv-300-3', { date: '2023-09-01' }),
     ]
 
-    const result = deduplicateTransactions([...year2023, ...fullHistory])
+    const { transactions: result, overlappingRows, importOverlaps } = deduplicateTransactions([...year2023, ...fullHistory])
+
+    expect(overlappingRows).toHaveLength(2)
+    expect(importOverlaps).toMatchObject([{ rows: 2 }])
 
     expect(result).toHaveLength(3)
     expect(result.map(tx => tx.date).sort()).toEqual(['2022-05-01', '2023-09-01', '2024-08-15'])
   })
 
   it('keeps identical rows within one file (separate fills at the same price)', () => {
-    const result = deduplicateTransactions([trade('a_csv-100-1'), trade('a_csv-100-2')])
+    const { transactions: result } = deduplicateTransactions([trade('a_csv-100-1'), trade('a_csv-100-2')])
     expect(result).toHaveLength(2)
   })
 
   it('keeps the file with the most copies when files overlap', () => {
-    const result = deduplicateTransactions([
+    const { transactions: result } = deduplicateTransactions([
       trade('a_csv-100-1'),
       trade('b_csv-200-1'),
       trade('b_csv-200-2'),
@@ -398,7 +401,7 @@ describe('overlapping imports', () => {
   })
 
   it('keeps matching rows from different brokers', () => {
-    const result = deduplicateTransactions([
+    const { transactions: result } = deduplicateTransactions([
       trade('a_csv-100-1'),
       trade('b_csv-200-1', { source: 'Freetrade' }),
     ])
@@ -406,7 +409,7 @@ describe('overlapping imports', () => {
   })
 
   it('keeps rows that differ in any recorded field', () => {
-    const result = deduplicateTransactions([
+    const { transactions: result } = deduplicateTransactions([
       trade('a_csv-100-1'),
       trade('b_csv-200-1', { fee: 1 }),
       trade('c_csv-300-1', { quantity: 11 }),
@@ -426,7 +429,7 @@ describe('overlapping imports', () => {
   })
 
   it('never drops rows whose ID does not identify a file', () => {
-    const result = deduplicateTransactions([trade('x'), trade('y')])
+    const { transactions: result } = deduplicateTransactions([trade('x'), trade('y')])
     expect(result).toHaveLength(2)
   })
 })

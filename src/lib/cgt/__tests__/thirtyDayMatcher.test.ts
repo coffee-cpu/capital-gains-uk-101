@@ -59,6 +59,21 @@ describe('30-Day Matcher', () => {
       expect(matchings[0].quantityMatched).toBe(10)
     })
 
+    it('retains a future buy for a later window and skips a partially used day once it passes', () => {
+      const trade = (id: string, date: string, type: 'BUY' | 'SELL', quantity: number) => ({
+        id, date, type, quantity, symbol: 'ABC', price_gbp: 1, fee_gbp: 0,
+      } as EnrichedTransaction)
+      const matches = applyThirtyDayRule([
+        trade('future', '2024-03-01', 'BUY', 5),
+        trade('early', '2024-01-01', 'SELL', 3),
+        trade('first', '2024-02-01', 'SELL', 3),
+        trade('partial', '2024-02-05', 'BUY', 10),
+        trade('second', '2024-02-08', 'SELL', 8),
+      ], [])
+      expect(matches.map(m => [m.disposal.id, m.acquisitions[0].transaction.id, m.quantityMatched]))
+        .toEqual([['first', 'partial', 3], ['second', 'future', 5]])
+    })
+
     it('should not match a buy that occurred chronologically before the sell', () => {
       const transactions: EnrichedTransaction[] = [
         {
@@ -576,13 +591,14 @@ describe('30-Day Matcher', () => {
       // Should have 2 matchings (one per SELL)
       expect(matchings).toHaveLength(2)
 
-      // First SELL should match 100 shares (30 from buy-1 + 70 from buy-2)
+      // Each sale takes both fills in the day's 1:3 ratio.
       const firstSellMatching = matchings.find(m => m.disposal.id === 'sell-1')!
       expect(firstSellMatching.quantityMatched).toBe(100)
 
-      // Second SELL should only match 20 shares (remaining from buy-2: 90 - 70 = 20)
+      expect(firstSellMatching.acquisitions.map(a => a.quantityMatched)).toEqual([25, 75])
       const secondSellMatching = matchings.find(m => m.disposal.id === 'sell-2')!
       expect(secondSellMatching.quantityMatched).toBe(20)
+      expect(secondSellMatching.acquisitions.map(a => a.quantityMatched)).toEqual([5, 15])
 
       // Total matched should equal total BUY shares (120), not exceed it
       const totalMatched = matchings.reduce((sum, m) => sum + m.quantityMatched, 0)
