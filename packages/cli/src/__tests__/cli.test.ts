@@ -400,7 +400,7 @@ describe('cgt-visualiser CLI', () => {
 
   describe('normalize', () => {
     const cgtTotals = (report: CalculateReport) =>
-      report.taxYears.map(y => [y.taxYear, y.disposals, y.proceedsGbp, y.allowableCostsGbp, y.gainsGbp, y.lossesGbp, y.netGainOrLossGbp])
+      report.taxYears.map(y => [y.taxYear, y.disposals, y.proceedsGbp, y.allowableCostsGbp, y.gainsGbp, y.lossesGbp, y.netGainOrLossGbp, y.dividends, y.interest])
     const options = { taxYear: null, fxSource: 'HMRC_MONTHLY' as const, autoSplits: false, offline: true, details: false }
 
     // normalize → calculate must give the same gains as calculate on the originals,

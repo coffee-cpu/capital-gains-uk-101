@@ -21,6 +21,10 @@ test.describe('First run', () => {
     await expect(page.getByText(/Your own files will replace it automatically/)).toBeVisible()
     await expect(loadSample).toHaveCount(0)
 
+    // Options in the sample would lose their contract terms in a Generic CSV.
+    await expect(page.getByTitle('Export transactions as Generic CSV')).toBeDisabled()
+    await expect(page.getByText(/Generic CSV export unavailable/)).toBeVisible()
+
     // The tax year summary says whether CGT is due, and whether to report
     const status = page.getByTestId('tax-status')
     await expect(status).toBeVisible()

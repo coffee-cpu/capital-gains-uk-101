@@ -20,6 +20,7 @@ export const genericDefinition: BrokerDefinition = {
       'Required for DIVIDEND/FEE: total',
       'Required for STOCK_SPLIT: split_ratio (e.g., "10:1", "2:1", "1:10" for reverse splits)',
       'Optional: name, total, fee, notes',
+      'For dividends, gross_dividend records the amount before tax. For dividends or interest, withholding_tax records tax deducted from the payment. Use the row currency. On separate TAX_ON_DIVIDEND or TAX_ON_INTEREST rows use negative withholding_tax for refunds. Record each deduction only once.',
       'Optional: fee_currency, when the fee was charged in a different currency from the trade (e.g. GBP on a USD trade). Leave it blank when the fee is in the row\'s currency',
       'Optional: isin (12-character ISIN) to match the same security across brokers that use different tickers',
       'Optional asset_class ("share" or "crypto") determines the holding and SA108 section. Set it on every trade and STOCK_SPLIT row when a share and a token use the same ticker. For tokens priced in GBP or other fiat currencies, use "crypto"',

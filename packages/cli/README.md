@@ -17,7 +17,7 @@ Requires Node.js 22 or later.
 | `calculate <files...>` | Calculate gains and losses for every tax year, or one year with `--tax-year 2025/26` |
 | `detect <files...>` | Show which broker format each file is, without calculating |
 | `brokers` | List supported brokers and how to export the right file from each |
-| `normalize <files...> -o out.csv` | Convert exports into one Generic CSV that you can edit (fix or add rows), then pass to `calculate`. It refuses files with options or short sells, which the Generic CSV format can't represent |
+| `normalize <files...> -o out.csv` | Convert exports into one Generic CSV that you can edit (fix or add rows), then pass to `calculate`. It preserves `gross_dividend` and `withholding_tax` in the row currency and omits ignored rows. It refuses files with options or short sells, which the Generic CSV format can't represent |
 
 Run `cgt-visualiser --help` for all options:
 

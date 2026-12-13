@@ -42,6 +42,23 @@ describe('csvExport', () => {
     vi.restoreAllMocks()
   })
 
+  const purchase: GenericTransaction = {
+    id: 'f-1', source: 'Charles Schwab', type: 'BUY', date: '2024-05-01', symbol: 'ABC',
+    name: null, quantity: 1, price: 5, total: 5, currency: 'GBP', fee: null, notes: null,
+  }
+
+  it.each([{ is_short_sell: true }, { contract_size: 100 }, { type: 'OPTIONS_EXPIRED' }] as const)(
+    'refuses the whole download before creating a blob for %o', fields => {
+      expect(() => exportTransactionsToCSV([purchase, { ...purchase, ...fields }])).toThrow('options or short sells')
+      expect(createObjectURLSpy).not.toHaveBeenCalled()
+    }
+  )
+
+  it('leaves ignored rows out even when they carry unsupported fields', () => {
+    const ignored = { ...purchase, symbol: 'XYZ', contract_size: 100, ignored: true }
+    expect(transactionsToGenericCSV([purchase, ignored])).toBe(transactionsToGenericCSV([purchase]))
+  })
+
   it('should export transactions to CSV with correct format', () => {
     const transactions: GenericTransaction[] = [
       {

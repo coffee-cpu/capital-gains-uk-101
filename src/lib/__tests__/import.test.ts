@@ -79,6 +79,34 @@ describe('importCSVText', () => {
     expect(result.transactions[0].symbol).toBe('META')
   })
 
+  it('preserves gross dividends, withheld tax and signed IB refunds through Generic CSV', async () => {
+    const { runPipeline } = await import('../pipeline')
+    const base = {
+      source: 'Interactive Brokers', symbol: 'ABC', name: null, date: '2024-06-01',
+      quantity: null, price: null, currency: 'GBP', fee: null, notes: null,
+    }
+    const csv = transactionsToGenericCSV([
+      { ...base, id: 'f-1', type: 'DIVIDEND', total: 12.1, grossDividend: 13.6, withholdingTax: 1.5 },
+      { ...base, id: 'f-2', type: 'TAX_ON_DIVIDEND', total: 0.5 },
+    ])
+    const imported = importCSVText(csv, 'out')
+    expect(imported.skippedRows).toEqual([])
+    const result = await runPipeline(imported.transactions, { autoSplits: false })
+    expect(result!.taxYearSummaries[0]).toMatchObject({ grossDividendsGbp: 13.6, totalWithholdingTaxGbp: 1 })
+  })
+
+  it('reports malformed Generic CSV income amounts', () => {
+    const csv = [
+      'date,type,symbol,currency,total,gross_dividend,withholding_tax',
+      '2024-06-01,DIVIDEND,ABC,GBP,12,13,1',
+      '2024-06-02,DIVIDEND,ABC,GBP,12,13x,1',
+      '2024-06-03,DIVIDEND,ABC,GBP,12,13,1x',
+    ].join('\n')
+    expect(importCSVText(csv, 'out').skippedRows.map(row => row.reason)).toEqual([
+      'invalid gross_dividend', 'invalid withholding_tax',
+    ])
+  })
+
   it('reports Generic CSV rows that could not be read', () => {
     const csv = [
       'date,type,symbol,currency,quantity,price,total,fee',

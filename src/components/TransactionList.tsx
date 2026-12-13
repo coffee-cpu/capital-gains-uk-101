@@ -7,7 +7,7 @@ import { Tooltip } from './Tooltip'
 import { IssuePointer } from './IssuePointer'
 import { FXSourceSelector } from './FXSourceSelector'
 import { AutoSplitsToggle } from './AutoSplitsToggle'
-import { exportTransactionsToCSV } from '../utils/csvExport'
+import { exportTransactionsToCSV, genericCSVExportProblem } from '../utils/csvExport'
 import type { HelpContext } from '../utils/helpContent'
 import { isAcquisition, isDisposal, getUnitLabel } from '../lib/cgt/utils'
 import { buildBadgeIndex, buildCGTBadges } from '../lib/cgtBadges'
@@ -162,6 +162,7 @@ function MoneyCell({ tx, gbp, original, currency = tx.currency, hideZero = false
 
 export function TransactionList() {
   const transactions = useTransactionStore(selectTransactions)
+  const exportProblem = useMemo(() => genericCSVExportProblem(transactions), [transactions])
   const isLoading = useTransactionStore((state) => state.isLoading)
   const cgtResults = useTransactionStore((state) => state.cgtResults)
   const toggleHelpPanelWithContext = useHelpPanelStore((state) => state.toggleWithContext)
@@ -282,8 +283,10 @@ export function TransactionList() {
           <div className="flex items-center gap-2">
             <AutoSplitsToggle />
             <button
+              disabled={Boolean(exportProblem)}
+              aria-describedby={exportProblem ? 'csv-export-problem' : undefined}
               onClick={() => exportTransactionsToCSV(transactions)}
-              className="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500"
+              className="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
               title="Export transactions as Generic CSV"
             >
               <svg className="h-4 w-4 sm:mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -293,6 +296,12 @@ export function TransactionList() {
             </button>
           </div>
         </div>
+
+        {exportProblem && (
+          <p id="csv-export-problem" className="mt-3 text-sm text-amber-900">
+            Generic CSV export unavailable. {exportProblem}
+          </p>
+        )}
 
         {/* Filters: all of them apply together */}
         <div className="mt-4 flex flex-wrap items-center gap-2" data-testid="transaction-filters">
