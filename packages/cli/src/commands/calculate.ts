@@ -36,11 +36,11 @@ export async function calculateWithResult(
   const fileNames = new Map<string, string>()
 
   for (const file of files) {
-    // Same rule as the web app: a file with the same name and size is imported once
+    // Same rule as the web app: a file with the same contents is imported once
     if (fileNames.has(file.fileId)) {
       warnings.push({
         code: 'DUPLICATE_FILE',
-        message: `"${file.path}" has the same name and size as an earlier input and was skipped.`,
+        message: `"${file.path}" has the same contents as an earlier input and was skipped.`,
       })
       continue
     }

@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { createFileId, describeSkippedRows, importCSVText } from '../lib/import'
-import { readFileAsText } from '../lib/parsers/fileUtils'
 import { useTransactionStore, selectTransactions } from '../stores/transactionStore'
 import { db, isFileImported, removeSampleData, saveImport } from '../lib/db'
 import { BrokerFormatsList } from './BrokerFormatsList'
@@ -43,8 +42,10 @@ export function CSVImporter() {
     beforeWrite?: () => Promise<void>
   ): Promise<{ success: boolean; message: string; count?: number }> => {
     try {
-      // Generate unique file identifier
-      const fileId = createFileId(file.name, file.size)
+      const bytes = await file.arrayBuffer()
+      // A real upload of the sample CSV must still replace the temporary sample.
+      const digest = await createFileId(bytes)
+      const fileId = isSample ? `sample_${digest}` : digest
 
       if (await isFileImported(fileId)) {
         return {
@@ -55,7 +56,7 @@ export function CSVImporter() {
       }
 
       // Preprocess, parse, detect broker format and normalize to GenericTransaction
-      const text = await readFileAsText(file)
+      const text = new TextDecoder().decode(bytes)
       const { broker, transactions: parsed, skippedRows } = importCSVText(text, fileId)
 
       // Add import timestamp

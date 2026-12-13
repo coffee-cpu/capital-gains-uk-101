@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main, CliIO } from '../cli'
@@ -242,6 +242,28 @@ describe('cgt-visualiser CLI', () => {
       expect(csv[csvAt + 1]).toMatch(/^ {4}USD: 2 transactions \(first error: /)
     })
 
+    it('keeps same-name, same-size files with different trades and skips renamed copies', async () => {
+      const paths = ['ABC', 'XYZ'].map(symbol => {
+        mkdirSync(join(tmp, symbol))
+        const path = join(tmp, symbol, 'trades.csv')
+        writeFileSync(path, [
+          'date,type,symbol,currency,quantity,price,total,fee',
+          `2024-05-01,BUY,${symbol},GBP,10,10,100,0`,
+          `2024-07-01,SELL,${symbol},GBP,10,15,150,0`,
+        ].join('\n'))
+        return path
+      })
+      const copy = join(tmp, 'copy.csv')
+      writeFileSync(copy, readFileSync(paths[0]))
+      const files = await readInputFiles([...paths, copy])
+      expect(normalize(files)).toMatchObject({ transactions: 4, skippedFiles: [copy] })
+      const { stdout } = await run(['calculate', ...paths, copy, ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(report.inputs).toHaveLength(2)
+      expect(report.taxYears[0]).toMatchObject({ disposals: 2, netGainOrLossGbp: 100 })
+      expect(report.warnings).toMatchObject([{ code: 'DUPLICATE_FILE', message: expect.stringContaining('copy.csv') }])
+    })
+
     it('skips a file passed twice, as the web app does', async () => {
       const { stdout } = await run(['calculate', fixture('hmrc-hs284-example3.csv'), fixture('hmrc-hs284-example3.csv'), ...OFFLINE])
       const report: CalculateReport = JSON.parse(stdout)
@@ -392,9 +414,9 @@ describe('cgt-visualiser CLI', () => {
 
     it('uses the same transaction IDs as the web app', async () => {
       const [file] = await readInputFiles([fixture('hmrc-hs284-example3.csv')])
-      const size = readFileSync(fixture('hmrc-hs284-example3.csv')).byteLength
+      const bytes = readFileSync(fixture('hmrc-hs284-example3.csv'))
 
-      expect(file.fileId).toBe(createFileId('hmrc-hs284-example3.csv', size))
+      expect(file.fileId).toBe(await createFileId(Uint8Array.from(bytes).buffer))
     })
   })
 

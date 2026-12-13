@@ -9,7 +9,7 @@ export type { FXRate, CachedSplitYear }
  * Imported file metadata
  */
 export interface ImportedFile {
-  fileId: string // Composite key: filename-filesize (e.g., 'my_transactions_csv-12345')
+  fileId: string // Content digest for new files, filename-size for older imports
   filename: string // Original filename (e.g., 'my-transactions.csv')
   broker: string // Detected broker type (e.g., 'Charles Schwab')
   transactionCount: number // Number of transactions imported from this file

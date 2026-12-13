@@ -47,11 +47,15 @@ export function describeSkippedRows(skippedRows: SkippedRow[], limit = 3): strin
 }
 
 /**
- * Build the file identifier used as the transaction ID prefix.
- * Format: sanitised file name + byte size (e.g. 'my_transactions_csv-12345').
+ * Use the original bytes in both clients, before decoding or BOM removal.
+ * The prefix distinguishes new IDs from legacy filename-size IDs.
  */
-export function createFileId(fileName: string, sizeInBytes: number): string {
-  return `${fileName.replace(/[^a-z0-9]/gi, '_')}-${sizeInBytes}`
+export async function createFileId(bytes: ArrayBuffer): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('File identification requires Web Crypto. Open the calculator over HTTPS or localhost.')
+  }
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return 'sha256_' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 /**

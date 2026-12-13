@@ -229,7 +229,7 @@ export async function main(argv: string[], io: CliIO): Promise<ExitCodeValue> {
         const { csv, transactions, skippedFiles, skippedRowMessages, overlappingRows } = normalize(await readInputFiles(paths))
         await emit(csv)
         for (const skipped of skippedFiles) {
-          io.stderr(`Skipped "${skipped}": same name and size as an earlier input\n`)
+          io.stderr(`Skipped "${skipped}": same contents as an earlier input\n`)
         }
         for (const message of skippedRowMessages) {
           io.stderr(`Warning: ${message}\n`)
