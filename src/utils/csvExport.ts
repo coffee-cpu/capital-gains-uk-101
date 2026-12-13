@@ -1,5 +1,18 @@
+import { BrokerType } from '../types/broker'
 import { GenericTransaction } from '../types/transaction'
 import { isCryptoSource } from '../lib/assetIdentity'
+
+// Generic CSV has no contract terms or short direction. Refuse a partial
+// export even if the other rows in the file could be converted safely.
+export function genericCSVExportProblem(transactions: GenericTransaction[]): string | null {
+  const unsupported = transactions.filter(tx => !tx.ignored && (
+    tx.is_short_sell || tx.type.startsWith('OPTIONS_') || tx.option_type ||
+    tx.underlying_symbol || tx.contract_size != null || tx.strike_price != null || tx.expiration_date
+  ))
+  if (!unsupported.length) return null
+  return `${unsupported.length} transaction(s) are options or short sells (including ${unsupported[0].symbol}). ` +
+    'Generic CSV cannot preserve the contract terms or short direction. Use the original broker files to keep the calculated gains accurate.'
+}
 
 /**
  * Export transactions to Generic CSV format and trigger a browser download
@@ -43,6 +56,9 @@ export function csvExportFileName(transactions: GenericTransaction[]): string {
  * Serialise transactions as Generic CSV text (oldest first)
  */
 export function transactionsToGenericCSV(transactions: GenericTransaction[]): string {
+  const problem = genericCSVExportProblem(transactions)
+  if (problem) throw new Error(problem)
+
   // Define CSV headers matching Generic CSV format
   const headers = [
     'date',
@@ -58,16 +74,23 @@ export function transactionsToGenericCSV(transactions: GenericTransaction[]): st
     'notes',
     'split_ratio',
     'isin',
-    'asset_class'
+    'asset_class',
+    'gross_dividend',
+    'withholding_tax'
   ]
 
   // Sort transactions by date (oldest first)
-  const sortedTransactions = [...transactions].sort((a, b) => {
+  const sortedTransactions = transactions.filter(tx => !tx.ignored).sort((a, b) => {
     return new Date(a.date).getTime() - new Date(b.date).getTime()
   })
 
   // Convert transactions to CSV rows
   const rows = sortedTransactions.map(tx => {
+    // IB signs separate tax rows as cash movements. Keep refunds negative
+    // in the withholding column when the original broker identity is lost.
+    const withholding = tx.source === BrokerType.INTERACTIVE_BROKERS &&
+      (tx.type === 'TAX_ON_DIVIDEND' || tx.type === 'TAX_ON_INTEREST') && tx.total != null
+      ? -tx.total : tx.withholdingTax
     return [
       tx.date,
       tx.type,
@@ -86,7 +109,9 @@ export function transactionsToGenericCSV(transactions: GenericTransaction[]): st
       // the source becomes "Generic CSV". A cryptocurrency price is still in
       // the file, so that rule still applies on re-import; writing it out
       // would freeze a guess (e.g. an unlisted fiat code) as a stated value
-      tx.asset_class ?? (isCryptoSource(tx.source) ? 'crypto' : '')
+      tx.asset_class ?? (isCryptoSource(tx.source) ? 'crypto' : ''),
+      tx.grossDividend?.toString() ?? '',
+      withholding?.toString() ?? ''
     ]
   })
 

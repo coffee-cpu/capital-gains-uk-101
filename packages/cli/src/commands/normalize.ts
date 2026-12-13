@@ -1,14 +1,9 @@
 import { describeSkippedRows, importCSVText } from '../../../../src/lib/import'
-import { transactionsToGenericCSV } from '../../../../src/utils/csvExport'
+import { genericCSVExportProblem, transactionsToGenericCSV } from '../../../../src/utils/csvExport'
 import { deduplicateTransactions, findOverlappingImports } from '../../../../src/utils/deduplication'
 import { GenericTransaction } from '../../../../src/types/transaction'
 import { InputFile } from '../inputs'
 import { CliError, ExitCode } from '../meta'
-
-/** Fields the Generic CSV format can't hold; losing them changes the CGT result */
-function hasFieldsGenericCSVCannotHold(tx: GenericTransaction): boolean {
-  return Boolean(tx.is_short_sell || tx.option_type || tx.underlying_symbol || tx.contract_size)
-}
 
 /**
  * Convert broker exports to one Generic CSV, the same format as the web app's
@@ -53,18 +48,10 @@ export function normalize(files: InputFile[]): {
     }
   }
 
-  const unsupported = transactions.filter(hasFieldsGenericCSVCannotHold)
-  if (unsupported.length > 0) {
-    throw new CliError(
-      `${unsupported.length} transaction(s) are options or short sells, which the Generic CSV format can't ` +
-      `represent (e.g. ${unsupported[0].id} ${unsupported[0].symbol}). Converting them would change the ` +
-      'calculated gains, so nothing was written. Pass the original broker files to `calculate` instead.',
-      ExitCode.INPUT
-    )
-  }
-
   const { kept: withoutOverlaps, removed } = findOverlappingImports(transactions)
   const kept = deduplicateTransactions(withoutOverlaps).filter(tx => !tx.ignored)
+  const problem = genericCSVExportProblem(kept)
+  if (problem) throw new CliError(problem, ExitCode.INPUT)
   return {
     csv: transactionsToGenericCSV(kept) + '\n',
     transactions: kept.length,

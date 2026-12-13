@@ -18,6 +18,7 @@ import { isFiatCurrency } from '../currencies'
  * - fee_currency (optional, when the fee is in a different currency from `currency`, e.g. GBP on a USD trade; GBX is read as pence)
  * - split_ratio (optional, for STOCK_SPLIT only, e.g., "10:1", "2:1")
  * - isin (optional, 12-character ISIN; matches the security across brokers)
+ * - gross_dividend, withholding_tax (optional amounts in the row currency)
  * - asset_class (optional: "share" or "crypto"; determines the holding for trades and splits and the SA108 section)
  * - notes (optional, text)
  */
@@ -118,6 +119,15 @@ function normalizeGenericRow(
     if (row['fee']?.trim() && fee === null) return `invalid ${type} fee`
   }
 
+  const grossDividend = parseTradeNumber(row['gross_dividend'])
+  const withholdingTax = parseTradeNumber(row['withholding_tax'])
+  if (row['gross_dividend']?.trim() && grossDividend === undefined) return 'invalid gross_dividend'
+  if (row['withholding_tax']?.trim() && withholdingTax === undefined) return 'invalid withholding_tax'
+
+  if (type === TransactionType.DIVIDEND && withholdingTax && grossDividend === undefined) {
+    return 'DIVIDEND requires gross_dividend when withholding_tax is non-zero'
+  }
+
   let feeCurrency = row['fee_currency']?.trim().toUpperCase() || null
   // Pence, as Trading 212 reports some UK fees: normalised to GBP
   if (feeCurrency === 'GBX') {
@@ -147,6 +157,8 @@ function normalizeGenericRow(
     ...(feeCurrency && feeCurrency !== currency && { fee_currency: feeCurrency }),
     notes,
     ratio,
+    ...(grossDividend !== undefined && { grossDividend }),
+    ...(withholdingTax !== undefined && { withholdingTax }),
     ...(isin && { isin }),
     ...(asset_class && { asset_class }),
   }

@@ -13,6 +13,8 @@ import { EnrichedTransaction } from '../../types/transaction'
  *   sign counts as tax withheld.
  */
 export function withheldAmountGbp(tx: EnrichedTransaction): number {
+  // A Generic CSV can explicitly record a refund as negative withholding.
+  if (tx.source === BrokerType.GENERIC && tx.withholdingTax_gbp != null) return tx.withholdingTax_gbp
   const value = tx.value_gbp ?? 0
   return SIGNED_WITHHOLDING_SOURCES.has(tx.source) ? -value : Math.abs(value)
 }
