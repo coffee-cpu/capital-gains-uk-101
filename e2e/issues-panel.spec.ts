@@ -28,6 +28,15 @@ test.describe('IssuesPanel', () => {
     await page.goto('/')
   })
 
+  test('groups inferred IB short expiries under one note without a warning', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures', 'ib-written-options.csv'))
+    const button = await getIssuesPanelButton(page)
+    await expect(button.getByRole('heading')).toHaveText('1 Note')
+    await button.click()
+    await expect(page.getByText('Inferred Option Expiries', { exact: true })).toBeVisible()
+    await expect(page.getByText(/For 2 Interactive Brokers option sales/)).toContainText('earlier purchase')
+  })
+
   test('should show FX Rate Errors for crypto transactions', async ({ page }) => {
     // Upload crypto CSV which will fail FX rate lookup
     const fileInput = page.locator('input[type="file"]')

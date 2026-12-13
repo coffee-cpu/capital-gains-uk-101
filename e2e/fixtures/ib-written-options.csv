@@ -1,0 +1,9 @@
+Statement,Header,Field Name,Field Value
+Statement,Data,Title,Transaction History
+Summary,Header,Field Name,Field Value
+Summary,Data,Base Currency,GBP
+Transaction History,Header,Date,Account,Description,Transaction Type,Symbol,Quantity,Price,Gross Amount ,Commission,Net Amount
+Transaction History,Data,2024-05-01,U123,Call,Sell,GLD   250620C00580000,-1,3,300,0,300
+Transaction History,Data,2024-05-01,U123,Call,Sell,ABC   250620C00580000,-1,3,300,0,300
+Transaction History,Data,2025-05-01,U123,Shares,Buy,XYZ,1,10,-10,0,-10
+Transaction History,Data,2025-05-02,U123,Shares,Sell,XYZ,-1,15,15,0,15

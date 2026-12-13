@@ -80,12 +80,32 @@ describe('Interactive Brokers option history', () => {
     }))
   })
 
-  it('warns when the only cover for an inferred short is an assumed expiry', async () => {
+  it('notes the expiry assumption once for the reported sales and keeps the premium unchanged', async () => {
     const result = await calculate(statement('a', short))
     expect(result.disposals).toMatchObject([{ isIncomplete: false, gainOrLossGbp: 300 }])
+    expect(findDataIssues(result)).toMatchObject([{
+      code: 'IB_INFERRED_SHORT_EXPIRY', severity: 'info', transactionIds: ['a-1'],
+    }])
+    expect(findDataIssues({ ...result, disposals: [] })).toEqual([])
+  })
+
+  it('keeps incomplete assignments separate from inferred expiries', async () => {
+    const assignment = second.replace(',Buy,', ',Assignment,').replace(',1,2,-200', ',,2,-58000')
+    const other = short.replace('GLD', 'ABC')
+    const result = await calculate(statement('a', short, other, assignment))
     expect(findDataIssues(result)).toContainEqual(expect.objectContaining({
-      code: 'IB_OPTION_HISTORY', transactionIds: ['a-1-expiry'],
+      code: 'IB_OPTION_HISTORY', severity: 'warning', transactionIds: ['a-3'],
     }))
+    expect(findDataIssues(result)).toContainEqual(expect.objectContaining({
+      code: 'IB_INFERRED_SHORT_EXPIRY', severity: 'info', transactionIds: ['a-2'],
+    }))
+  })
+
+  it('does not show the note for a closing sale, a buyback or a long expiry', async () => {
+    for (const rows of [[buy, sale], [short, second], [buy]]) {
+      const result = await calculate(statement('a', ...rows))
+      expect(findDataIssues(result).map(issue => issue.code)).not.toContain('IB_INFERRED_SHORT_EXPIRY')
+    }
   })
 
   it('does not infer a second closure for an assigned short position', async () => {
