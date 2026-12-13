@@ -314,6 +314,21 @@ describe('cgt-visualiser CLI', () => {
       expect(warning!.message).toContain('row 3: unrecognised type "SEL"')
     })
 
+    it('does not turn a blank purchase price into a zero-cost acquisition', async () => {
+      const file = join(tmp, 'missing-price.csv')
+      writeFileSync(file, [
+        'date,type,symbol,currency,quantity,price,total,fee',
+        '2024-05-01,BUY,ABC,GBP,10,,100,0',
+        '2024-07-01,SELL,ABC,GBP,10,15,150,0',
+      ].join('\n'))
+
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message).toContain('row 2: BUY requires a non-negative price')
+      expect(report.taxYears[0]).toMatchObject({ incompleteDisposals: 1, netGainOrLossGbp: 0 })
+    })
+
     it('warns when the requested tax year has no transactions', async () => {
       const { stdout } = await run(['calculate', fixture('hmrc-hs284-example3.csv'), '--tax-year', '2010/11', ...OFFLINE])
       const report: CalculateReport = JSON.parse(stdout)

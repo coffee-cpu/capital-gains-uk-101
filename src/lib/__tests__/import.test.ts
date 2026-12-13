@@ -7,6 +7,7 @@ import { BrokerType } from '../../types/broker'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { calculateCGT } from '../cgt/engine'
 import { getTaxYear } from '../../utils/taxYear'
+import { transactionsToGenericCSV } from '../../utils/csvExport'
 
 const PUBLIC_DIR = join(__dirname, '../../../public')
 
@@ -35,6 +36,25 @@ describe('importCSVText', () => {
         expect(result.transactions.every(tx => tx.id.startsWith('example-'))).toBe(true)
       }
     )
+  })
+
+  it('keeps both legs of Coinbase Pro trades through Generic CSV without inventing GBP prices', () => {
+    const { transactions } = importCSVText(readExample('/examples/coinbasepro-example.csv'), 'cb')
+    const imported = importCSVText(transactionsToGenericCSV(transactions), 'generic')
+    expect(imported.skippedRows).toEqual([])
+    expect(imported.transactions).toHaveLength(transactions.length)
+    expect(imported.transactions.find(tx => tx.type === 'SELL' && tx.symbol === 'ETH'))
+      .toMatchObject({ price: 1, currency: 'ETH', asset_class: 'crypto' })
+  })
+
+  it('preserves a Schwab trade with an explicit zero price through Generic CSV', () => {
+    const csv = [
+      'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+      '01/15/2024,Buy,AAPL,APPLE INC,10,$0.00,$0.00,$0.00',
+    ].join('\n')
+    const { transactions } = importCSVText(csv, 'schwab')
+    const imported = importCSVText(transactionsToGenericCSV(transactions), 'generic')
+    expect(imported.transactions[0]).toMatchObject({ price: 0, quantity: 10 })
   })
 
   it('strips a UTF-8 byte order mark before detection', () => {

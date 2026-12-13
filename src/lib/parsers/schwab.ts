@@ -94,7 +94,11 @@ function normalizeSchwabRow(
 
   // Parse numeric values
   const quantity = parseCurrency(row['Quantity'])
-  const price = parseCurrency(row['Price']) || null
+  // Preserve explicit zero prices on trades, except Stock Plan Activity
+  // where zero is a placeholder for the missing award price.
+  const isStockPlanActivity = action?.toLowerCase() === 'stock plan activity'
+  const parsedPrice = parseCurrency(row['Price'])
+  const price = isStockPlanActivity && parsedPrice === 0 ? null : parsedPrice
   const fee = parseCurrency(row['Fees & Comm']) || null
   const amount = parseCurrency(row['Amount']) || null
 
@@ -107,8 +111,6 @@ function normalizeSchwabRow(
   // For dividends, Schwab amount IS the gross dividend
   const grossDividend = isDividend && amount !== null ? Math.abs(amount) : null
 
-  // Check if this is Stock Plan Activity
-  const isStockPlanActivity = action?.toLowerCase() === 'stock plan activity'
   // Without price, it's incomplete and should be ignored
   // Users should use Charles Schwab Equity Awards data instead, which has complete information
   // However, if user manually added price to the CSV, treat it as complete

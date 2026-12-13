@@ -284,11 +284,11 @@ describe('Generic CSV Parser', () => {
       const skippedRows: { row: number; reason: string }[] = []
       const result = normalizeGenericTransactions(rows, 'test-file', skippedRows)
 
-      expect(result).toHaveLength(1) // Only the last row is valid
-      expect(result[0].id).toBe('test-file-1')
+      expect(result).toEqual([])
       expect(skippedRows).toEqual([
         { row: 2, reason: 'missing date' },
         { row: 3, reason: 'missing type' },
+        { row: 4, reason: 'BUY requires a positive quantity' },
       ])
     })
 
@@ -323,8 +323,8 @@ describe('Generic CSV Parser', () => {
           type: 'buy',
           symbol: 'AAPL',
           currency: 'USD',
-          quantity: '',
-          price: '',
+          quantity: '1',
+          price: '0',
           total: '',
           fee: '',
           split_ratio: '',
@@ -388,6 +388,34 @@ describe('Generic CSV Parser - number and date validation', () => {
   const row = (overrides: Record<string, string>) => ({
     date: '2024-01-15', type: 'BUY', symbol: 'AAPL', currency: 'USD',
     quantity: '10', price: '150', total: '1500', fee: '0', ...overrides,
+  })
+
+  it.each([
+    ['symbol', ' '],
+    ['quantity', ''], ['quantity', '0'], ['quantity', '-5'], ['quantity', '2x'],
+    ['price', ''], ['price', '-1'], ['price', '1O'], ['price', '1,25'],
+    ['price', '1e999'], ['price', '1e-999'], ['price', '10.5.1'], ['price', '0x10'], ['price', '10XYZ'],
+    ['fee', '1x'], ['total', '20?'],
+  ])('reports a bad %s (%s) without losing valid neighbouring trades', (field, value) => {
+    const skipped: SkippedRow[] = []
+    const result = normalizeGenericTransactions([
+      row({}), row({ [field]: value }), row({ type: 'SELL', [field]: value }), row({ type: 'SELL' }),
+    ], 'f', skipped)
+
+    expect(result.map(tx => tx.id)).toEqual(['f-1', 'f-2'])
+    expect(skipped).toEqual([
+      { row: 3, reason: expect.stringContaining(field) },
+      { row: 4, reason: expect.stringContaining(field) },
+    ])
+  })
+
+  it('accepts zero cost, fractional quantities and numbers written by Generic CSV export', () => {
+    const result = normalizeGenericTransactions([
+      row({ quantity: '1e-8', price: '0', fee: '', total: '' }),
+      row({ quantity: '.5', price: 'USD 10.50', total: '(5.25)', fee: '0.01 GBP' }),
+    ], 'f')
+    expect(result[0]).toMatchObject({ quantity: 1e-8, price: 0, total: null, fee: null })
+    expect(result[1]).toMatchObject({ quantity: 0.5, price: 10.5, total: -5.25, fee: 0.01 })
   })
 
   it('reads thousands separators and currency symbols in amounts', () => {

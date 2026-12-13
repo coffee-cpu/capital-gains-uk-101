@@ -16,7 +16,7 @@ export const genericDefinition: BrokerDefinition = {
     steps: [],
     notes: [
       'Always required: date, type, symbol, currency (currency may be left blank on STOCK_SPLIT rows)',
-      'Required for BUY/SELL: quantity, price',
+      'Required for BUY/SELL: a positive quantity and a price of zero or more. Use a positive quantity for sales too.',
       'Required for DIVIDEND/FEE: total',
       'Required for STOCK_SPLIT: split_ratio (e.g., "10:1", "2:1", "1:10" for reverse splits)',
       'Optional: name, total, fee, notes',
