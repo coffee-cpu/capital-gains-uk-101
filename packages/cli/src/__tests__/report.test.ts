@@ -47,6 +47,12 @@ describe('buildCalculateReport - SA108 figures', () => {
     expect(year.sa108Sections[0].boxes?.proceeds).toBe('24')
   })
 
+  it('keeps the token pool in disposal details without exposing an internal key', () => {
+    const report = buildCalculateReport(result, { ...OPTIONS, details: true })
+    const sale = report.disposals.find(d => d.symbol === 'BTC')
+    expect(sale?.details?.section104Pool?.before).toEqual({ quantity: 1, costGbp: 1000 })
+  })
+
   it('totals the whole year with the same disposal count rule', () => {
     expect(year.disposals).toBe(2)
     expect(year.gainsGbp).toBe(194)

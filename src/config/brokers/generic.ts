@@ -22,7 +22,7 @@ export const genericDefinition: BrokerDefinition = {
       'Optional: name, total, fee, notes',
       'Optional: fee_currency, when the fee was charged in a different currency from the trade (e.g. GBP on a USD trade). Leave it blank when the fee is in the row\'s currency',
       'Optional: isin (12-character ISIN) to match the same security across brokers that use different tickers',
-      'Optional: asset_class ("share" or "crypto") so cryptoassets are reported in the SA108 Cryptoassets section. Rows priced in a cryptocurrency are treated as crypto automatically',
+      'Optional asset_class ("share" or "crypto") determines the holding and SA108 section. Set it on every trade and STOCK_SPLIT row when a share and a token use the same ticker. For tokens priced in GBP or other fiat currencies, use "crypto"',
       'Transaction types: BUY, SELL, DIVIDEND, FEE, INTEREST, TRANSFER, TAX, STOCK_SPLIT',
     ],
     info: 'A simplified format that matches the data model used internally by this tool. Use this if your broker isn\'t supported yet, or to manually create test data. Stock Splits: Use STOCK_SPLIT to record corporate actions like 10:1 splits. The tool will automatically adjust your cost basis per HMRC TCGA92/S127 rules.',

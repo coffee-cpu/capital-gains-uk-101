@@ -1,10 +1,11 @@
+import { isCryptoasset } from '../assetIdentity'
 import { EnrichedTransaction, TransactionType } from '../../types/transaction'
 import { Section104Pool, MatchingResult } from '../../types/cgt'
 import { MatchingStage } from './pipeline'
 import {
   isAcquisition,
   isDisposal,
-  groupBySymbol,
+  groupByHolding,
   MatchedQuantityTracker,
   calculateCostBasis,
   calculateGrossProceeds,
@@ -35,7 +36,7 @@ import {
  *
  * @param transactions All enriched transactions
  * @param existingMatchings Previously applied matchings (same-day + 30-day)
- * @returns Tuple of [new matchings for disposals, final pool states by symbol]
+ * @returns Tuple of [new matchings for disposals, final pool states by holding key]
  */
 export function applySection104Pooling(
   transactions: EnrichedTransaction[],
@@ -47,12 +48,17 @@ export function applySection104Pooling(
   // O(1) remaining-quantity lookups against prior-rule matchings
   const tracker = new MatchedQuantityTracker(existingMatchings)
 
-  // Group by symbol
-  const bySymbol = groupBySymbol(transactions)
+  // Group by holding
+  const byHolding = groupByHolding(transactions)
 
-  for (const [symbol, symbolTransactions] of bySymbol) {
+  const securities = new Set(transactions.filter(tx => !isCryptoasset(tx)).map(tx => tx.symbol))
+  for (const [key, holdingTransactions] of byHolding) {
+    const first = holdingTransactions[0]
+    const symbol = isCryptoasset(first) && securities.has(first.symbol)
+      ? `${first.symbol} (crypto)`
+      : first.symbol
     // Sort chronologically
-    const sorted = symbolTransactions.sort((a, b) => a.date.localeCompare(b.date))
+    const sorted = holdingTransactions.sort((a, b) => a.date.localeCompare(b.date))
 
     // Initialize pool for this symbol
     const pool: Section104Pool = {
@@ -89,7 +95,7 @@ export function applySection104Pooling(
       }
     }
 
-    pools.set(symbol, pool)
+    pools.set(key, pool)
   }
 
   return [matchings, pools]

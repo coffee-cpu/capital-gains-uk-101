@@ -229,7 +229,7 @@ describe('csvExport', () => {
 describe('transactionsToGenericCSV - asset_class', () => {
   it('keeps crypto as crypto through export and re-import', async () => {
     const { importCSVText } = await import('../../lib/import')
-    const { isCryptoasset } = await import('../../lib/cgt/sa108')
+    const { isCryptoasset } = await import('../../lib/assetIdentity')
     const coinbaseBuy = {
       id: 'cb-1', source: 'Coinbase', symbol: 'BTC', name: 'Bitcoin', date: '2024-05-01', type: 'BUY' as const,
       quantity: 0.1, price: 30000, currency: 'GBP', total: 3000, fee: 0, notes: null,

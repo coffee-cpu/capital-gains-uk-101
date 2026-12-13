@@ -18,7 +18,7 @@ function disposal(symbol: string, gainOrLossGbp: number, extra: Partial<Disposal
     allowableCostsGbp: 1000 - gainOrLossGbp,
     matchings: [],
     isIncomplete: false,
-    disposal: { id: `${symbol}-sell`, symbol, date: '2024-06-03', quantity: 10, type: 'SELL', fee_gbp: 0, price_gbp: 100 },
+    disposal: { id: `${symbol}-sell`, symbol, source: 'Generic CSV', currency: 'GBP', date: '2024-06-03', quantity: 10, type: 'SELL', fee_gbp: 0, price_gbp: 100 },
     ...extra,
   } as unknown as DisposalRecord
 }

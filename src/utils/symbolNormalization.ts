@@ -1,3 +1,4 @@
+import { isCryptoasset } from '../lib/assetIdentity'
 import { GenericTransaction } from '../types/transaction'
 
 /**
@@ -42,6 +43,7 @@ export function normalizeSymbol(symbol: string | null): string | null {
  */
 export function normalizeTransactionSymbols(transactions: GenericTransaction[]): GenericTransaction[] {
   return transactions.map(tx => {
+    if (isCryptoasset(tx)) return tx
     const normalizedSymbol = normalizeSymbol(tx.symbol)
     if (normalizedSymbol === tx.symbol) {
       // No change needed, return original object

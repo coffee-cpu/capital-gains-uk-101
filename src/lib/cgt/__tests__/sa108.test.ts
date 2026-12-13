@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { isCryptoasset, sa108Rows } from '../sa108'
+import { sa108Rows } from '../sa108'
+import { isCryptoasset } from '../../assetIdentity'
 import { calculateCGT } from '../engine'
 import type { EnrichedTransaction } from '../../../types/transaction'
 
@@ -19,6 +20,12 @@ describe('isCryptoasset', () => {
   it('treats crypto exchange exports and cryptocurrency-priced rows as crypto', () => {
     expect(isCryptoasset({ source: 'Coinbase', currency: 'GBP' })).toBe(true)
     expect(isCryptoasset({ source: 'Generic CSV', currency: 'BTC' })).toBe(true)
+  })
+
+  it('keeps fiat quotes outside automatic FX coverage in the share pool', () => {
+    expect(isCryptoasset({ source: 'Interactive Brokers', currency: 'CNH' })).toBe(false)
+    expect(isCryptoasset({ source: 'Generic CSV', currency: 'KWD' })).toBe(false)
+    expect(isCryptoasset({ source: 'Generic CSV', currency: 'GBX' })).toBe(false)
   })
 
   it('does not guess from the symbol', () => {

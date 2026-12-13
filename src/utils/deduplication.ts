@@ -1,3 +1,4 @@
+import { holdingKey } from '../lib/assetIdentity'
 import { BrokerType } from '../types/broker'
 import { GenericTransaction } from '../types/transaction'
 import type { ImportOverlap } from '../types/cgt'
@@ -17,7 +18,7 @@ export function getImportFileId(transactionId: string): string | null {
 
 function overlapKey(tx: GenericTransaction): string {
   return JSON.stringify([
-    tx.source, tx.type, tx.date, tx.symbol, tx.currency,
+    tx.source, tx.type, tx.date, holdingKey(tx), tx.currency,
     tx.quantity, tx.price, tx.total, tx.fee, tx.ratio ?? null,
   ])
 }

@@ -163,7 +163,7 @@ export interface CGTCalculationResult {
   transactions: EnrichedTransaction[]
   /** All disposal records across all tax years */
   disposals: DisposalRecord[]
-  /** Section 104 pools by symbol */
+  /** Section 104 pools by holdingKey, with a display label on each pool */
   section104Pools: Map<string, Section104Pool>
   /** Tax year summaries */
   taxYearSummaries: TaxYearSummary[]
@@ -228,6 +228,8 @@ export interface DataNotices {
    * followed the other and the rows stayed in one pool.
    */
   tickerConflicts?: { symbol: string; isins: string[]; pooledSeparately: boolean }[]
+  /** Generic rows missing an asset class where the ticker has both tokens and securities */
+  ambiguousAssetRows?: { id: string; symbol: string }[]
   /**
    * Stock split rows from the user's files with no usable ratio (some
    * exports leave it out, e.g. Trading 212 and Revolut, and Schwab when the

@@ -25,6 +25,7 @@ export type DataIssueCode =
   | 'SPLIT_DATA_REJECTED'
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
+  | 'AMBIGUOUS_ASSET_CLASS'
   | 'UNKNOWN_TRANSACTION_TYPE'
   | 'INCOMPLETE_STOCK_PLAN'
   | 'OVERLAPPING_ROWS_REMOVED'
@@ -246,6 +247,22 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
         web: 'Reload the page to try again, or add STOCK_SPLIT rows in a Generic CSV file.',
         cli: 'Run once online (not with --offline) to cache the data, or add STOCK_SPLIT rows in a Generic CSV.',
       },
+    })
+  }
+
+  const ambiguous = notices?.ambiguousAssetRows ?? []
+  if (ambiguous.length > 0) {
+    const symbols = unique(ambiguous.map(row => row.symbol))
+    issues.push({
+      code: 'AMBIGUOUS_ASSET_CLASS',
+      id: 'ambiguous-asset-class',
+      severity: 'warning',
+      title: 'Check the Asset Class',
+      description: `Cryptoassets and securities are matched separately for ${symbols.join(', ')}. Generic CSV rows without an asset class may use the wrong purchase cost or miss a split.`,
+      count: ambiguous.length,
+      affectedItems: symbols,
+      transactionIds: ambiguous.map(row => row.id),
+      remedy: both('Set asset_class to crypto or share on each Generic CSV row for these tickers, including STOCK_SPLIT rows, then import again.'),
     })
   }
 

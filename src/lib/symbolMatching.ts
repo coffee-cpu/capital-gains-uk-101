@@ -1,3 +1,4 @@
+import { isCryptoasset } from './assetIdentity'
 import type { GenericTransaction } from '../types/transaction'
 
 /** Tickers that refer to one security (same ISIN) and were given one symbol */
@@ -66,7 +67,7 @@ export function matchSymbolsByIsin(transactions: GenericTransaction[]): SymbolMa
   const isinDates = new Map<string, Map<string, { first: string; last: string }>>()
 
   for (const tx of transactions) {
-    if (!tx.symbol) continue
+    if (!tx.symbol || isCryptoasset(tx)) continue
     // Split records (including fetched ones) aren't trading activity, so
     // they don't count towards which ticker becomes the name
     if (tx.type !== 'STOCK_SPLIT') {
@@ -130,6 +131,7 @@ export function matchSymbolsByIsin(transactions: GenericTransaction[]): SymbolMa
   }
 
   const matched = transactions.map(tx => {
+    if (isCryptoasset(tx)) return tx
     if (tx.isin && splitSymbols.has(tx.symbol)) {
       return { ...tx, symbol: `${tx.symbol} (${tx.isin})` }
     }

@@ -1,3 +1,4 @@
+import { holdingKey } from '../../../src/lib/assetIdentity'
 import { CGTCalculationResult, DisposalRecord, Section104Pool, TaxYearSummary } from '../../../src/types/cgt'
 import { FXSource, FXSourceAttributions } from '../../../src/types/fxSource'
 import { BrokerType } from '../../../src/types/broker'
@@ -389,7 +390,7 @@ function toDisposalReport(
     report.missingFx = true
   }
   if (includeDetails) {
-    report.details = toDisposalDetails(record, pools.get(tx.symbol))
+    report.details = toDisposalDetails(record, pools.get(holdingKey(tx)))
   }
   return report
 }

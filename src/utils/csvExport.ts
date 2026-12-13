@@ -1,5 +1,5 @@
 import { GenericTransaction } from '../types/transaction'
-import { isCryptoSource } from '../lib/cgt/sa108'
+import { isCryptoSource } from '../lib/assetIdentity'
 
 /**
  * Export transactions to Generic CSV format and trigger a browser download

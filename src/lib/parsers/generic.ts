@@ -18,7 +18,7 @@ import { isFiatCurrency } from '../currencies'
  * - fee_currency (optional, when the fee is in a different currency from `currency`, e.g. GBP on a USD trade; GBX is read as pence)
  * - split_ratio (optional, for STOCK_SPLIT only, e.g., "10:1", "2:1")
  * - isin (optional, 12-character ISIN; matches the security across brokers)
- * - asset_class (optional: "share" or "crypto"; decides the SA108 section)
+ * - asset_class (optional: "share" or "crypto"; determines the holding for trades and splits and the SA108 section)
  * - notes (optional, text)
  */
 

@@ -5,7 +5,7 @@ import {
   isAcquisition,
   isDisposal,
   groupBy,
-  groupBySymbol,
+  groupByHolding,
   MatchedQuantityTracker,
   matchedAcquisition,
   createMatching,
@@ -42,13 +42,13 @@ export function applySameDayRule(
   // O(1) remaining-quantity lookups against prior-rule matchings
   const tracker = new MatchedQuantityTracker(priorMatchings)
 
-  // Group transactions by symbol
-  const bySymbol = groupBySymbol(transactions)
+  // Group transactions by holding
+  const byHolding = groupByHolding(transactions)
 
-  // Process each symbol independently
-  for (const symbolTransactions of bySymbol.values()) {
+  // Process each holding independently
+  for (const holdingTransactions of byHolding.values()) {
     // Group by date
-    const byDate = groupBy(symbolTransactions, tx => tx.date)
+    const byDate = groupBy(holdingTransactions, tx => tx.date)
 
     // For each date, match buys and sells
     for (const dateTransactions of byDate.values()) {
