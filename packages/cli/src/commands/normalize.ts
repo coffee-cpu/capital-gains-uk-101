@@ -1,6 +1,6 @@
 import { describeSkippedRows, importCSVText } from '../../../../src/lib/import'
 import { genericCSVExportProblem, transactionsToGenericCSV } from '../../../../src/utils/csvExport'
-import { deduplicateTransactions, findOverlappingImports } from '../../../../src/utils/deduplication'
+import { deduplicateTransactions } from '../../../../src/utils/deduplication'
 import { GenericTransaction } from '../../../../src/types/transaction'
 import { InputFile } from '../inputs'
 import { CliError, ExitCode } from '../meta'
@@ -48,8 +48,8 @@ export function normalize(files: InputFile[]): {
     }
   }
 
-  const { kept: withoutOverlaps, removed } = findOverlappingImports(transactions)
-  const kept = deduplicateTransactions(withoutOverlaps).filter(tx => !tx.ignored)
+  const { transactions: deduplicated, overlappingRows } = deduplicateTransactions(transactions)
+  const kept = deduplicated.filter(tx => !tx.ignored)
   const problem = genericCSVExportProblem(kept)
   if (problem) throw new CliError(problem, ExitCode.INPUT)
   return {
@@ -57,6 +57,6 @@ export function normalize(files: InputFile[]): {
     transactions: kept.length,
     skippedFiles,
     skippedRowMessages,
-    overlappingRows: removed.length,
+    overlappingRows: overlappingRows.length,
   }
 }
