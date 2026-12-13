@@ -39,32 +39,14 @@ export class CGTDatabase extends Dexie {
   constructor() {
     super('cgt-visualizer')
 
-    this.version(1).stores({
+    // The v1–v4 databases can have either of two primary keys for fx_rates.
+    // Dexie compares even the starting version against the stored schema and
+    // cannot change a primary key in place. Route all pre-v5 upgrades through
+    // a schema without this disposable cache, then recreate it in v5. Both
+    // steps run in one IndexedDB upgrade transaction. Existing v5 databases
+    // keep their caches and new databases start directly on the latest schema.
+    this.version(4.5).stores({
       transactions: 'id, source, symbol, date, type',
-      fx_rates: '[date+currency], date, currency',
-    })
-
-    // Version 2: Add imported_files table
-    this.version(2).stores({
-      transactions: 'id, source, symbol, date, type',
-      fx_rates: '[date+currency], date, currency',
-      imported_files: 'fileId, filename, importedAt',
-    })
-
-    // Version 3: Add settings table and update fx_rates with fxSource field
-    // fx_rates now uses 'id' as primary key (format: SOURCE-date-currency)
-    // This allows storing rates from multiple sources
-    this.version(3).stores({
-      transactions: 'id, source, symbol, date, type',
-      fx_rates: 'id, date, currency, fxSource',
-      imported_files: 'fileId, filename, importedAt',
-      settings: 'key',
-    })
-
-    // Version 4: Add split_data_cache table for auto-fetched stock split data
-    this.version(4).stores({
-      transactions: 'id, source, symbol, date, type',
-      fx_rates: 'id, date, currency, fxSource',
       imported_files: 'fileId, filename, importedAt',
       settings: 'key',
       split_data_cache: 'year',
@@ -115,93 +97,6 @@ export function registerIndexedDBCaches(): void {
     fxRates: db.fx_rates,
     splitData: db.split_data_cache,
   })
-}
-
-/**
- * Ensure the database can be opened and upgraded successfully.
- * If the database has an incompatible schema, automatically clears it.
- *
- * This handles scenarios where:
- * - Database exists with incompatible schema (e.g., changed primary key)
- * - Upgrade errors that Dexie cannot handle automatically
- */
-export async function ensureDatabaseCompatible(): Promise<void> {
-  try {
-    // Try to open the database - this triggers any pending upgrades
-    await db.open()
-
-    // Try a simple operation to verify it's working
-    await db.transactions.count()
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error)
-
-    // Check for upgrade errors that require a database reset
-    const needsReset = errorMessage.includes('UpgradeError') ||
-                       errorMessage.includes('changing primary key') ||
-                       errorMessage.includes('DatabaseClosedError')
-
-    if (needsReset) {
-      console.warn('Database schema incompatible, clearing and recreating:', errorMessage)
-      // FX rates and split data are re-fetchable, but user transactions and
-      // settings are not — salvage them before deleting the incompatible
-      // database. Losing settings would silently switch the FX source back
-      // to the default, changing the figures.
-      const salvaged = await salvageUserData()
-      await db.delete()
-      // Reopen with fresh schema
-      await db.open()
-      if (salvaged.transactions.length > 0) {
-        try {
-          await db.transactions.bulkPut(salvaged.transactions)
-          console.warn(`Restored ${salvaged.transactions.length} transactions after database reset`)
-        } catch (restoreError) {
-          console.error('Failed to restore transactions after database reset:', restoreError)
-        }
-      }
-      if (salvaged.settings.length > 0) {
-        try {
-          await db.settings.bulkPut(salvaged.settings)
-        } catch (restoreError) {
-          console.error('Failed to restore settings after database reset:', restoreError)
-        }
-      }
-    } else {
-      // Re-throw unexpected errors
-      throw error
-    }
-  }
-}
-
-/**
- * Best-effort read of the transactions and settings tables from an incompatible database.
- *
- * Opens the existing database in Dexie's dynamic mode (no schema declaration),
- * which works regardless of how the stored schema diverges from the current
- * code. A table that can't be read comes back empty.
- */
-async function salvageUserData(): Promise<{ transactions: GenericTransaction[]; settings: UserSetting[] }> {
-  const legacyDb = new Dexie('cgt-visualizer')
-  try {
-    await legacyDb.open()
-    const readTable = async <T>(name: string): Promise<T[]> => {
-      if (!legacyDb.tables.some(t => t.name === name)) return []
-      try {
-        return await legacyDb.table<T>(name).toArray()
-      } catch (error) {
-        console.warn(`Could not salvage ${name} from incompatible database:`, error)
-        return []
-      }
-    }
-    return {
-      transactions: await readTable<GenericTransaction>('transactions'),
-      settings: await readTable<UserSetting>('settings'),
-    }
-  } catch (error) {
-    console.warn('Could not salvage data from incompatible database:', error)
-    return { transactions: [], settings: [] }
-  } finally {
-    legacyDb.close()
-  }
 }
 
 /**

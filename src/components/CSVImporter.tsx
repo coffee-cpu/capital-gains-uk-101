@@ -20,7 +20,6 @@ export function CSVImporter() {
   const [showImportInfo, setShowImportInfo] = useState(false)
   const [processingStatus, setProcessingStatus] = useState<string>('')
   const recalculate = useTransactionStore((state) => state.recalculate)
-  const markImportStarted = useTransactionStore((state) => state.markImportStarted)
   const hasTransactions = useTransactionStore((state) => selectTransactions(state).length > 0)
   const isLoadingResults = useTransactionStore((state) => state.isLoading)
 
@@ -95,9 +94,6 @@ export function CSVImporter() {
    * replace the sample portfolio, so it never mixes with the user's figures.
    */
   const processFiles = async (files: File[], { isSample = false } = {}): Promise<boolean> => {
-    // Before any file reaches IndexedDB, so the startup check doesn't offer
-    // to resume (or clear) what is being imported now
-    markImportStarted()
     setIsProcessing(true)
     setError(null)
     setSuccess(null)
