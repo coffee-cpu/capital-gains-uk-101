@@ -1,19 +1,4 @@
 /**
- * Read a browser File as text.
- *
- * Browser-only (uses FileReader). Core parsing code works on strings so it can
- * also run under Node; only UI code should call this.
- */
-export function readFileAsText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = (e) => resolve((e.target?.result as string) ?? '')
-    reader.onerror = () => reject(new Error('Failed to read file'))
-    reader.readAsText(file)
-  })
-}
-
-/**
  * Hook a parser module can export to participate in raw-file preprocessing
  * (e.g. flattening IB's multi-section format, stripping Coinbase metadata rows).
  *

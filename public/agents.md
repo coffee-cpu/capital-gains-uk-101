@@ -92,7 +92,7 @@ The JSON has `schemaVersion: 1`. Check it: if it is different, re-read this guid
   ],
   "disposals": [
     {
-      "id": "hmrc_hs284_example3_csv-545-3",
+      "id": "sha256_b9e970668ce74176a96a0344f635d23d8d40c7bfcc5429e5ec37cfca0d5c0f5b-3",
       "date": "2024-05-15",
       "taxYear": "2024/25",
       "symbol": "LOBSTER",

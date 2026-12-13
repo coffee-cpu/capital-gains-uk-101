@@ -358,8 +358,7 @@ describe('deduplicateTransactions', () => {
 })
 
 describe('overlapping imports', () => {
-  // IDs follow the parser pattern `${fileId}-${rowIndex}`, with fileId being
-  // `${sanitisedName}-${size}` as created by createFileId
+  // Older sessions retain their original name-size file IDs.
   const trade = (id: string, overrides: Partial<GenericTransaction> = {}) =>
     createTransaction({ id, source: 'Trading 212', notes: null, ...overrides })
 
@@ -413,6 +412,17 @@ describe('overlapping imports', () => {
       trade('c_csv-300-1', { quantity: 11 }),
     ])
     expect(result).toHaveLength(3)
+  })
+
+  it.each([
+    { fee_currency: 'JPY' }, { isin: 'US0378331005' }, { is_short_sell: true },
+    { contract_size: 100 }, { expiration_date: '2025-05-01' }, { option_type: 'PUT' },
+    { strike_price: 15 }, { underlying_symbol: 'IBM' }, { ignored: true }, { incomplete: true },
+    { grossDividend: 13.6 }, { withholdingTax: 1.5 },
+  ] as const)('keeps distinct financial fields in either file order: %o', fields => {
+    const rows = [trade('legacy_csv-123-1'), trade('sha256_abc-1', fields)]
+    expect(findOverlappingImports(rows).removed).toEqual([])
+    expect(findOverlappingImports([...rows].reverse()).removed).toEqual([])
   })
 
   it('never drops rows whose ID does not identify a file', () => {

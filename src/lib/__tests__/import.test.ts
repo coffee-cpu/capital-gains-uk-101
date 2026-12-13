@@ -16,8 +16,9 @@ function readExample(exampleFile: string): string {
 }
 
 describe('createFileId', () => {
-  it('sanitises the file name and appends the size', () => {
-    expect(createFileId('my-transactions.csv', 12345)).toBe('my_transactions_csv-12345')
+  it('uses the SHA-256 of the input bytes', async () => {
+    const bytes = new TextEncoder().encode('abc')
+    expect(await createFileId(bytes.buffer)).toBe('sha256_ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })
 })
 

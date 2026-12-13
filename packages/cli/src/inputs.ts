@@ -6,7 +6,7 @@ import { CliError, ExitCode } from './meta'
 export interface InputFile {
   /** Path as given on the command line */
   path: string
-  /** File name, used for transaction IDs (matches the web app) */
+  /** File name for display */
   name: string
   text: string
   /** Transaction ID prefix, identical to the web app's for the same file */
@@ -31,7 +31,7 @@ export async function readInputFiles(paths: string[]): Promise<InputFile[]> {
       path,
       name,
       text: buffer.toString('utf-8'),
-      fileId: createFileId(name, buffer.byteLength),
+      fileId: await createFileId(Uint8Array.from(buffer).buffer),
     }
   }))
 }

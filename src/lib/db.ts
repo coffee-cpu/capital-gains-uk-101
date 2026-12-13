@@ -9,7 +9,7 @@ export type { FXRate, CachedSplitYear }
  * Imported file metadata
  */
 export interface ImportedFile {
-  fileId: string // Composite key: filename-filesize (e.g., 'my_transactions_csv-12345')
+  fileId: string // Content digest for new files, filename-size for older imports
   filename: string // Original filename (e.g., 'my-transactions.csv')
   broker: string // Detected broker type (e.g., 'Charles Schwab')
   transactionCount: number // Number of transactions imported from this file
@@ -104,8 +104,9 @@ export function registerIndexedDBCaches(): void {
  * `${fileId}-${rowIndex}`, so the separator is part of the prefix: without it
  * `abc_csv-12` would match the rows of `abc_csv-123`.
  */
-export async function isFileImported(fileId: string): Promise<boolean> {
-  if (await db.imported_files.get(fileId)) return true
+export async function isFileImported(fileId: string, { ignoreSample = false } = {}): Promise<boolean> {
+  const file = await db.imported_files.get(fileId)
+  if (file) return !(ignoreSample && file.isSample)
   return (await db.transactions.where('id').startsWith(`${fileId}-`).count()) > 0
 }
 

@@ -1,3 +1,4 @@
+import { feeCurrency } from '../lib/currencies'
 import { holdingKey } from '../lib/assetIdentity'
 import { BrokerType } from '../types/broker'
 import { GenericTransaction } from '../types/transaction'
@@ -19,7 +20,11 @@ export function getImportFileId(transactionId: string): string | null {
 function overlapKey(tx: GenericTransaction): string {
   return JSON.stringify([
     tx.source, tx.type, tx.date, holdingKey(tx), tx.currency,
-    tx.quantity, tx.price, tx.total, tx.fee, tx.ratio ?? null,
+    tx.quantity, tx.price, tx.total, tx.fee, feeCurrency(tx), tx.ratio, tx.isin,
+    tx.underlying_symbol, tx.option_type, tx.strike_price, tx.expiration_date, tx.contract_size,
+    tx.is_short_sell ?? false, tx.ignored ?? false, tx.incomplete ?? false,
+    tx.grossDividend, tx.withholdingTax,
+    tx.source === BrokerType.SCHWAB && Boolean(tx.notes?.includes('Stock Plan Activity')),
   ])
 }
 
@@ -28,11 +33,10 @@ function overlapKey(tx: GenericTransaction): string {
  *
  * Users often import overlapping exports from the same broker, such as a
  * "2023" statement and a "2022-2024" statement. The duplicate-file check only
- * compares file name and size, so without this every overlapping trade would
+ * compares whole files, so without this every overlapping trade would
  * be counted twice: double proceeds, double cost and a doubled pool.
  *
- * Rows match when every recorded field is identical (broker, type, date,
- * symbol, currency, quantity, price, total, fee, split ratio). Identical rows
+ * Rows match on broker, holding and calculation fields. Identical rows
  * within one file are kept, since separate fills at the same price are real.
  * Across files, the file with the most copies of a row is kept and the copies
  * in other files are dropped.
