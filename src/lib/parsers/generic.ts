@@ -124,6 +124,10 @@ function normalizeGenericRow(
   if (row['gross_dividend']?.trim() && grossDividend === undefined) return 'invalid gross_dividend'
   if (row['withholding_tax']?.trim() && withholdingTax === undefined) return 'invalid withholding_tax'
 
+  if (type === TransactionType.DIVIDEND && withholdingTax && grossDividend === undefined) {
+    return 'DIVIDEND requires gross_dividend when withholding_tax is non-zero'
+  }
+
   let feeCurrency = row['fee_currency']?.trim().toUpperCase() || null
   // Pence, as Trading 212 reports some UK fees: normalised to GBP
   if (feeCurrency === 'GBX') {

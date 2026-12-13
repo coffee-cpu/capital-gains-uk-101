@@ -101,9 +101,13 @@ describe('importCSVText', () => {
       '2024-06-01,DIVIDEND,ABC,GBP,12,13,1',
       '2024-06-02,DIVIDEND,ABC,GBP,12,13x,1',
       '2024-06-03,DIVIDEND,ABC,GBP,12,13,1x',
+      '2024-06-04,DIVIDEND,ABC,GBP,12,,1',
+      '2024-06-05,DIVIDEND,ABC,GBP,12,,0',
+      '2024-06-06,INTEREST,ABC,GBP,12,,1',
     ].join('\n')
     expect(importCSVText(csv, 'out').skippedRows.map(row => row.reason)).toEqual([
       'invalid gross_dividend', 'invalid withholding_tax',
+      'DIVIDEND requires gross_dividend when withholding_tax is non-zero',
     ])
   })
 
