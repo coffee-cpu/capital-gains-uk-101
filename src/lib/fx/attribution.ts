@@ -1,3 +1,10 @@
+import type { EnrichedTransaction } from '../../types/transaction'
+
+/** A failed conversion has no source. Native GBP amounts need no attribution. */
+export function fxAttribution(tx: EnrichedTransaction): string | undefined {
+  return tx.currency !== 'GBP' && !tx.fx_error && tx.fx_source ? tx.fx_source : undefined
+}
+
 /**
  * Combine the exchange-rate attributions on transactions into one label per
  * source, for report headers and footers.

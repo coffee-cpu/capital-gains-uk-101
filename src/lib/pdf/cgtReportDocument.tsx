@@ -342,7 +342,7 @@ function createCGTReportDocument(
       ? { date: '10%', type: '18%', symbol: '14%', quantity: '9%', price: '13%', value: '14%', fee: '11%', fxRate: '11%' }
       : { date: '11%', type: '23%', symbol: '20%', quantity: '11%', price: '12%', value: '12%', fee: '11%', fxRate: '0%' }
 
-    const issues = findReportDataIssues(taxYearSummary, disposals, transactions)
+    const issues = findReportDataIssues(taxYearSummary, disposals, transactions, section104Pools)
     const hasIssues = issues.missingFx.length > 0 || issues.incompleteDisposals.length > 0
     const fxSources = fxSourcesUsed(taxYearSummary, disposals, transactions)
     const warnings = importWarnings(transactions, dataNotices)
@@ -365,7 +365,9 @@ function createCGTReportDocument(
           <Text style={{ fontSize: 8, marginBottom: 20, color: '#6b7280' }}>
             {fxSources.length > 0
               ? `Exchange rates: ${fxSources.join(', ')}`
-              : 'Exchange rates: none needed (all amounts are in GBP)'}
+              : issues.missingFx.length > 0
+                ? 'Exchange rates: missing (see warning below)'
+                : 'Exchange rates: none needed (all amounts are in GBP)'}
           </Text>
 
           {warnings.length > 0 && (
@@ -381,7 +383,7 @@ function createCGTReportDocument(
               <Text style={styles.warningTitle}>Check before filing: this report is incomplete</Text>
               {issues.missingFx.map(({ currency, count }) => (
                 <Text key={currency} style={styles.warningText}>
-                  {`• No GBP exchange rate for ${count} ${currency} transaction(s) up to ${formatDate(taxYearSummary.endDate)}. ` +
+                  {`• No GBP exchange rate for ${count} ${currency} transaction(s) used in this report. ` +
                     'Their GBP values are counted as £0, so the gains or income that depend on them are wrong. ' +
                     'Add the missing rates and generate the report again.'}
                 </Text>

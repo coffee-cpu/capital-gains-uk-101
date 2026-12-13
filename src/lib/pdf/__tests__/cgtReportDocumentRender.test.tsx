@@ -227,6 +227,7 @@ describe('CGT report document', () => {
     const sell = tx({ id: 's', symbol: 'ETH', currency: 'ETH', fx_rate: null, fx_error: 'no rate', price_gbp: null })
     const lines = render([record(sell, [matching(sell, 10, 40)])], [sell])
     expect(lines).toContain('Check before filing: this report is incomplete')
+    expect(lines).toContain('Exchange rates: missing (see warning below)')
     expect(lines.find(l => l.startsWith('• No GBP exchange rate'))).toContain('1 ETH transaction(s)')
     expect(lines.some(l => l.startsWith('No GBP exchange rate for this sale'))).toBe(true)
   })

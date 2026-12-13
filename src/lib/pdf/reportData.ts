@@ -1,9 +1,9 @@
 import { holdingKey } from '../assetIdentity'
 import type { DataNotices, DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
-import { isAcquisition, isDisposal, QUANTITY_EPSILON } from '../cgt/utils'
+import { isAcquisition, QUANTITY_EPSILON } from '../cgt/utils'
 import { withheldAmountGbp } from '../cgt/withholding'
-import { combineFxAttributions } from '../fx/attribution'
+import { combineFxAttributions, fxAttribution } from '../fx/attribution'
 
 /**
  * Figures for the PDF report that the CGT engine doesn't produce itself.
@@ -38,17 +38,36 @@ export interface ReportDataIssues {
 }
 
 /**
- * Problems in the imported data that make this year's report wrong or
- * incomplete. A missing FX rate counts for a trade up to the year end in an
- * asset disposed of this year (earlier trades feed its Section 104 pool cost),
- * for any acquisition matched to this year's disposals (a 30-day buy-back can
- * fall after the year end), and for income within the year.
+ * Walk each pool backwards from the year's sales. A buy contributes to the
+ * average until the pool empties. An earlier, fully sold holding cannot
+ * affect a new holding in the same security.
  */
+function pooledBuyIds(pools: Map<string, Section104Pool>, sales: Set<string>): Set<string> {
+  const buys = new Set<string>()
+  for (const { history } of pools.values()) {
+    let contributes = false
+    for (let i = history.length - 1; i >= 0; i--) {
+      const entry = history[i]
+      if (entry.balanceQuantity === 0) contributes = false
+      if (entry.type === 'SELL' && sales.has(entry.transactionId)) contributes = true
+      if (contributes && entry.type === 'BUY') buys.add(entry.transactionId)
+    }
+  }
+  return buys
+}
+
+/** Missing conversions and incomplete disposals that affect this report. */
 export function findReportDataIssues(
   taxYearSummary: TaxYearSummary,
   disposals: DisposalRecord[],
-  transactions: EnrichedTransaction[]
+  transactions: EnrichedTransaction[],
+  pools?: Map<string, Section104Pool>
 ): ReportDataIssues {
+  const affectedSales = disposals.filter(d => d.matchings.some(m => m.missingFx))
+  const pooled = pools && affectedSales.length
+    ? pooledBuyIds(pools, new Set(affectedSales.map(d => d.disposal.id)))
+    : new Set<string>()
+  // Without pool history, conservatively include earlier buys of the same asset.
   const disposedHoldings = new Set(disposals.map(d => holdingKey(d.disposal)))
   const counts = new Map<string, number>()
   const seen = new Set<string>()
@@ -59,14 +78,17 @@ export function findReportDataIssues(
   }
   for (const tx of transactions) {
     if (tx.ignored || !tx.fx_error || tx.date > taxYearSummary.endDate) continue
-    const affectsGains = (isAcquisition(tx) || isDisposal(tx)) && disposedHoldings.has(holdingKey(tx))
+    const affectsGains = pools ? pooled.has(tx.id) : isAcquisition(tx) && disposedHoldings.has(holdingKey(tx))
     const affectsIncome = INCOME_TYPES.has(tx.type) && tx.date >= taxYearSummary.startDate
     if (affectsGains || affectsIncome) add(tx)
   }
   // Acquisitions matched to this year's disposals, including 30-day
   // buy-backs that fall after the year end
   for (const d of disposals) {
+    if (d.disposal.fx_error) add(d.disposal)
     for (const m of d.matchings) {
+      // A synthetic pool acquisition copies the sale, including its FX error.
+      if (m.rule === 'SECTION_104') continue
       for (const acq of m.acquisitions) {
         if (acq.transaction.fx_error && !acq.transaction.ignored) add(acq.transaction)
       }
@@ -81,6 +103,7 @@ export function findReportDataIssues(
 /** True when the disposal or any acquisition matched against it has no GBP rate */
 export function hasMissingFx(disposal: DisposalRecord): boolean {
   return (
+    !!disposal.missingFx ||
     !!disposal.disposal.fx_error ||
     disposal.matchings.some(m => m.acquisitions.some(acq => !!acq.transaction.fx_error))
   )
@@ -178,12 +201,18 @@ export function fxSourcesUsed(
 ): string[] {
   const sources = new Set<string>()
   const add = (tx: EnrichedTransaction) => {
-    // A failed conversion has no source (it's reported as a warning instead)
-    if (tx.fx_source && !tx.fx_error && tx.currency !== 'GBP') sources.add(tx.fx_source)
+    const source = fxAttribution(tx)
+    if (source) sources.add(source)
   }
   for (const d of disposals) {
     add(d.disposal)
-    for (const m of d.matchings) for (const acq of m.acquisitions) add(acq.transaction)
+    for (const match of d.matchings) {
+      if (match.rule === 'SECTION_104') {
+        for (const source of match.poolFxSources ?? []) sources.add(source)
+      } else {
+        for (const acq of match.acquisitions) add(acq.transaction)
+      }
+    }
   }
   for (const tx of transactions) {
     if (!tx.ignored && tx.tax_year === taxYearSummary.taxYear && INCOME_TYPES.has(tx.type)) add(tx)
