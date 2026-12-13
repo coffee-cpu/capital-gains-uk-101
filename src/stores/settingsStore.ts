@@ -72,18 +72,14 @@ type StoredSettings = Partial<Pick<SettingsState, 'fxSource' | 'autoSplitsEnable
 
 async function loadSettings(): Promise<StoredSettings> {
   const settings: StoredSettings = {}
-  try {
-    const fxSetting = await db.settings.get('fxSource')
-    if (isFXSource(fxSetting?.value)) settings.fxSource = fxSetting.value
+  const fxSetting = await db.settings.get('fxSource')
+  if (isFXSource(fxSetting?.value)) settings.fxSource = fxSetting.value
 
-    const autoSplitsSetting = await db.settings.get('autoSplitsEnabled')
-    if (autoSplitsSetting?.value) settings.autoSplitsEnabled = autoSplitsSetting.value !== 'false'
+  const autoSplitsSetting = await db.settings.get('autoSplitsEnabled')
+  if (autoSplitsSetting?.value) settings.autoSplitsEnabled = autoSplitsSetting.value !== 'false'
 
-    const historySetting = await db.settings.get('pdfTransactionHistory')
-    if (isTransactionHistoryScope(historySetting?.value)) settings.pdfTransactionHistory = historySetting.value
-  } catch (error) {
-    console.error('Failed to load settings from IndexedDB:', error)
-  }
+  const historySetting = await db.settings.get('pdfTransactionHistory')
+  if (isTransactionHistoryScope(historySetting?.value)) settings.pdfTransactionHistory = historySetting.value
   return settings
 }
 

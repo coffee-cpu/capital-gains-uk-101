@@ -14,27 +14,18 @@ import { IssuesPanel } from './components/IssuesPanel'
 import { MobileHeader } from './components/MobileHeader'
 import { useTransactionStore } from './stores/transactionStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { db, clearAllData, ensureDatabaseCompatible, removeSampleData } from './lib/db'
+import { db, clearAllData, removeSampleData } from './lib/db'
 
 function App() {
   const [currentPage, setCurrentPage] = useState<'calculator' | 'about'>('calculator')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [showSessionDialog, setShowSessionDialog] = useState(false)
-  const [dbReady, setDbReady] = useState(false)
+  const [dbState, setDbState] = useState<'opening' | 'ready' | 'failed'>('opening')
+  const [storageError, setStorageError] = useState('')
   const [pendingTransactionCount, setPendingTransactionCount] = useState(0)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [fileSources, setFileSources] = useState<string[]>([])
   const recalculate = useTransactionStore((state) => state.recalculate)
-
-  // Ensure database is compatible before anything else (automatically
-  // clears incompatible schemas). Settings load alongside the session check;
-  // recalculate() waits for them.
-  useEffect(() => {
-    ensureDatabaseCompatible().then(() => {
-      setDbReady(true)
-      useSettingsStore.getState().initializeFromDB()
-    })
-  }, [])
 
   // Handle hash-based routing
   useEffect(() => {
@@ -51,39 +42,40 @@ function App() {
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
-  // Check for existing transactions on mount (only after DB is ready)
+  // Finish the upgrade and session check before mounting any import controls.
   useEffect(() => {
-    if (!dbReady) return
-
-    const checkExistingSession = async () => {
+    let cancelled = false
+    const openSession = async () => {
+      await db.open()
+      await useSettingsStore.getState().initializeFromDB()
       const count = await db.transactions.count()
-      // Transactions imported (or already loaded) in this session aren't a
-      // previous session: an import can start before this check runs
-      const { cgtResults, isLoading, hasImportedThisSession } = useTransactionStore.getState()
-      if (count > 0 && !cgtResults && !isLoading && !hasImportedThisSession) {
-        const files = await db.imported_files.toArray()
+      if (!count || cancelled) return
 
-        // The sample portfolio isn't a session worth resuming: drop it quietly
-        if (files.length > 0 && files.every(f => f.isSample)) {
-          // Re-check: the sample may have just been loaded again during the read above
-          if (!useTransactionStore.getState().hasImportedThisSession) await removeSampleData()
-          return
-        }
-
-        setPendingTransactionCount(count)
-
-        const mostRecentFile = files
-          .map(f => new Date(f.importedAt))
-          .sort((a, b) => b.getTime() - a.getTime())[0]
-
-        setLastUpdated(mostRecentFile || null)
-        setFileSources(files.map(f => f.filename))
-
-        setShowSessionDialog(true)
+      const files = await db.imported_files.toArray()
+      if (cancelled) return
+      if (files.length > 0 && files.every(f => f.isSample)) {
+        await removeSampleData()
+        return
       }
+
+      setPendingTransactionCount(count)
+      const mostRecentFile = files
+        .map(f => new Date(f.importedAt))
+        .sort((a, b) => b.getTime() - a.getTime())[0]
+      setLastUpdated(mostRecentFile || null)
+      setFileSources(files.map(f => f.filename))
+      setShowSessionDialog(true)
     }
-    checkExistingSession()
-  }, [dbReady])
+    openSession().then(() => {
+      if (!cancelled) setDbState('ready')
+    }).catch(error => {
+      if (cancelled) return
+      console.error('Failed to open the saved session:', error)
+      setStorageError(error instanceof Error ? error.name : 'Storage error')
+      setDbState('failed')
+    })
+    return () => { cancelled = true }
+  }, [])
 
   // Load and process transactions from IndexedDB
   const loadTransactions = () => recalculate()
@@ -111,6 +103,19 @@ function App() {
     )
   }
 
+  if (dbState === 'failed') {
+    return (
+      <main role="alert" className="mx-auto max-w-xl space-y-4 p-8">
+        <h1 className="text-xl font-semibold">Could not open your saved session</h1>
+        <p>The calculator stopped without resetting local storage ({storageError}). Keep this site’s browser data to preserve your imports.</p>
+        <p>{storageError === 'VersionError'
+          ? 'Your saved session needs a newer version of the calculator. Open the latest version to continue.'
+          : 'Close other calculator tabs and try again. If the problem persists, you can import your original files in another browser profile.'}</p>
+        <button className="rounded bg-brand-700 px-4 py-2 text-white" onClick={() => window.location.reload()}>Try again</button>
+      </main>
+    )
+  }
+
   // Render Calculator page
   return (
     <div className="flex min-h-screen bg-gray-50">
@@ -123,9 +128,9 @@ function App() {
           <div className="max-w-7xl mx-auto py-6 lg:py-12 px-4 sm:px-6 lg:px-8">
             <div className="space-y-8">
               <FlowGuide />
-              <CSVImporter />
+              {dbState === 'ready' ? <CSVImporter /> : <p role="status">Opening saved data…</p>}
               <ExampleReport />
-              <IssuesPanel />
+              {dbState === 'ready' && <IssuesPanel />}
               <TaxYearSummary />
               <Dashboard />
               <TransactionList />

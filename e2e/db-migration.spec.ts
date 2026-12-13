@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Page } from './fixtures'
 
 /**
  * Database version 5 converts Interactive Brokers debit (margin) interest that
@@ -80,13 +80,8 @@ test('upgrades stored IB debit interest from INTEREST to FEE', async ({ page }) 
   expect(types).toEqual({ 'f-1': 'FEE', 'f-2': 'INTEREST', 'f-3': 'INTEREST' })
 })
 
-/**
- * A stored schema Dexie can't upgrade (here fx_rates keyed on [date+currency],
- * from before version 3) makes ensureDatabaseCompatible delete and recreate
- * the database. Transactions and settings must survive the reset: losing the
- * FX source would silently switch the figures to the default rates.
- */
-test('keeps transactions and settings through a database reset', async ({ page }) => {
+// Seed a v4 database that still has the pre-v3 primary key for fx_rates.
+async function seedLegacySession(page: Page) {
   // Same origin as the app, but a static file, so the app doesn't open the database first
   await page.goto('/llms.txt')
 
@@ -108,7 +103,8 @@ test('keeps transactions and settings through a database reset', async ({ page }
       }
       request.onsuccess = () => {
         const db = request.result
-        const tx = db.transaction(['transactions', 'settings'], 'readwrite')
+        const tx = db.transaction(['transactions', 'settings', 'imported_files'], 'readwrite')
+        tx.objectStore('imported_files').put({ fileId: 'f', filename: 'legacy.csv', broker: 'Generic CSV', transactionCount: 1, importedAt: '2024-05-01T00:00:00.000Z' })
         tx.objectStore('transactions').put({
           // In USD, so the FX source selector is shown; 2023 rates are bundled (no network)
           id: 'f-1', source: 'Generic CSV', symbol: 'ACME', name: null, date: '2023-05-01',
@@ -121,9 +117,12 @@ test('keeps transactions and settings through a database reset', async ({ page }
       request.onerror = () => reject(request.error)
     })
   })
+}
 
+test('rebuilds only the old FX cache and keeps the full saved session', async ({ page }) => {
+  await seedLegacySession(page)
   await page.goto('/')
-  // The salvaged transaction is offered as a previous session
+  await expect(page.getByText('legacy.csv', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Previous Session Found')).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: 'Continue Session' }).click()
 
@@ -153,9 +152,50 @@ test('keeps transactions and settings through a database reset', async ({ page }
     })
   })
 
-  // The database was recreated with the current schema...
+  // Only the FX cache was recreated.
   expect(stored.fxRatesKey).toBe('id')
-  // ...and kept the user's data
   expect(stored.transactionIds).toEqual(['f-1'])
   expect(stored.fxSource).toBe('HMRC_YEARLY_AVG')
 })
+
+for (const failure of ['upgrade', 'settings read']) {
+  test(`keeps the saved session if the ${failure} fails`, async ({ page }) => {
+    await seedLegacySession(page)
+    await page.addInitScript(mode => {
+      if (mode === 'upgrade') {
+        const create = IDBDatabase.prototype.createObjectStore
+        IDBDatabase.prototype.createObjectStore = function (name, options) {
+          if (name === 'fx_rates') throw new DOMException('Failed to rebuild cache', 'QuotaExceededError')
+          return create.call(this, name, options)
+        }
+      } else {
+        const get = IDBObjectStore.prototype.get
+        IDBObjectStore.prototype.get = function (key) {
+          if (this.name === 'settings') throw new DOMException('Read failed', 'UnknownError')
+          return get.call(this, key)
+        }
+      }
+    }, failure)
+    await page.goto('/')
+    await expect(page.getByRole('alert')).toContainText('Could not open your saved session')
+    await expect(page.getByRole('alert')).toContainText(failure === 'upgrade' ? 'QuotaExceededError' : 'UnknownError')
+    await expect(page.locator('input[type="file"]')).toHaveCount(0)
+    const saved = await page.evaluate(() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('cgt-visualizer')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction(['transactions', 'imported_files', 'settings'])
+        const rows = tx.objectStore('transactions').getAllKeys()
+        const files = tx.objectStore('imported_files').getAllKeys()
+        const settings = tx.objectStore('settings').getAllKeys()
+        tx.oncomplete = () => {
+          db.close()
+          resolve([db.version, rows.result, files.result, settings.result])
+        }
+        tx.onerror = () => reject(tx.error)
+      }
+    }))
+    expect(saved).toEqual([failure === 'upgrade' ? 40 : 50, ['f-1'], ['f'], ['fxSource']])
+  })
+}
