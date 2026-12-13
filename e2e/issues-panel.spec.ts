@@ -28,6 +28,30 @@ test.describe('IssuesPanel', () => {
     await page.goto('/')
   })
 
+  test('keeps skipped sale details when resuming a saved import and exporting', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'trades.csv', mimeType: 'text/csv',
+      buffer: Buffer.from([
+        'date,type,symbol,currency,quantity,price,total,fee',
+        '2024-01-02,BUY,VOD,GBP,100,1,100,0',
+        '2024-06-03,SEL,VOD,GBP,50,2,100,0',
+        '2024-07-03,SELL,VOD,GBP,50,2,100,0',
+      ].join('\n')),
+    })
+
+    const warning = page.getByText(/1 row could not be read/)
+    await (await getIssuesPanelButton(page)).click()
+    await expect(warning).toContainText('"trades.csv" (row 3: unrecognised type "SEL")')
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await (await getIssuesPanelButton(page)).click()
+    await expect(warning).toContainText('"trades.csv" (row 3: unrecognised type "SEL")')
+
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: /^Export PDF/ }).first().click()
+    expect((await download).suggestedFilename()).toMatch(/\.pdf$/)
+  })
+
   test('groups inferred IB short expiries under one note without a warning', async ({ page }) => {
     await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures', 'ib-written-options.csv'))
     const button = await getIssuesPanelButton(page)

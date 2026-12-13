@@ -7,7 +7,6 @@ import { getEffectiveQuantity, QUANTITY_EPSILON } from '../../../src/lib/cgt/uti
 import { sa108Rows, Sa108Category, Sa108Row } from '../../../src/lib/cgt/sa108'
 import { combineFxAttributions } from '../../../src/lib/fx/attribution'
 import { findDataIssues, DataIssueCode } from '../../../src/lib/issues'
-import { SkippedRow } from '../../../src/types/brokerDefinition'
 import { HMRC_RULES_CHECK_DATE } from '../../../src/lib/cgt/hmrcRulesCheck'
 import { lastConfirmedTaxYear } from '../../../src/lib/freshness'
 import { CLI_NAME, CLI_VERSION, DISCLAIMER, RULES_CHECK_ABOUT } from './meta'
@@ -188,10 +187,6 @@ export interface BuildReportOptions {
   inputs: ReportInput[]
   /** Warnings raised before calculation (e.g. duplicate files) */
   warnings: ReportWarning[]
-  /** Rows each input file's parser left out */
-  skippedRows?: { file: string; rows: SkippedRow[] }[]
-  /** Input file paths by file ID, to name files in warnings */
-  fileNames?: ReadonlyMap<string, string>
 }
 
 const RULE_NAMES: Record<MatchingRule, MatchRule> = {
@@ -251,8 +246,6 @@ export function buildCalculateReport(
     disposals,
     dataNotices: result?.dataNotices,
     metadata: result?.metadata,
-    skippedRows: options.skippedRows,
-    fileNames: options.fileNames,
   })) {
     warnings.push({
       code: issue.code,

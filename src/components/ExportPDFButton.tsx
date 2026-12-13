@@ -74,7 +74,8 @@ export function ExportPDFButton() {
         disposalsForYear,
         transactions,
         transactionHistory,
-        cgtResults?.section104Pools
+        cgtResults?.section104Pools,
+        cgtResults?.dataNotices
       )
 
       // Mark that user has successfully exported a PDF

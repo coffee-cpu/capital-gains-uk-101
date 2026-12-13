@@ -1,4 +1,4 @@
-import type { TaxYearSummary, DisposalRecord, Section104Pool } from '../types/cgt'
+import type { TaxYearSummary, DisposalRecord, Section104Pool, DataNotices } from '../types/cgt'
 import type { EnrichedTransaction } from '../types/transaction'
 import { buildCGTReportDocument } from '../lib/pdf/cgtReportDocument'
 import { pdfReportFileName, type TransactionHistoryScope } from '../lib/pdf/transactionHistory'
@@ -28,7 +28,8 @@ export async function generatePDFReport(
   disposals: DisposalRecord[],
   transactions: EnrichedTransaction[],
   transactionHistory: TransactionHistoryScope = 'none',
-  section104Pools?: Map<string, Section104Pool>
+  section104Pools?: Map<string, Section104Pool>,
+  dataNotices?: DataNotices
 ): Promise<void> {
   // Lazy-load the PDF library
   const library = await loadPdfLibrary()
@@ -40,6 +41,7 @@ export async function generatePDFReport(
     transactions,
     transactionHistory,
     section104Pools,
+    dataNotices,
   })
 
   const blob = await library.pdf(doc).toBlob()

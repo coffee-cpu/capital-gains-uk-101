@@ -78,6 +78,7 @@ export function CSVImporter() {
         filename: file.name,
         broker,
         transactionCount: transactions.length,
+        skippedRows,
         importedAt,
         ...(isSample ? { isSample: true } : {}),
       }, transactions)

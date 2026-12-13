@@ -419,6 +419,10 @@ describe('detectIssues - data notices', () => {
           createMockTransaction({ id: 'b_csv-200-2' }),
           createMockTransaction({ id: 'c_csv-300-1' }),
         ],
+        importedFiles: [
+          { fileId: 'a_csv-100', filename: 'all-years.csv' },
+          { fileId: 'b_csv-200', filename: '2023.csv' },
+        ],
         importOverlaps: [
           { droppedFileId: 'b_csv-200', keptFileId: 'a_csv-100', rows: 2, firstDate: '2023-01-05', lastDate: '2023-12-20' },
           { droppedFileId: 'c_csv-300', keptFileId: 'a_csv-100', rows: 1, firstDate: '2024-02-01', lastDate: '2024-02-01' },
@@ -426,9 +430,8 @@ describe('detectIssues - data notices', () => {
         splitConflicts: [],
       },
     })
-    const names = new Map([['a_csv-100', 'all-years.csv'], ['b_csv-200', '2023.csv']])
 
-    const issue = detectIssues([createMockTransaction()], results, names).find(i => i.id === 'overlapping-imports')!
+    const issue = detectIssues([createMockTransaction()], results).find(i => i.id === 'overlapping-imports')!
 
     expect(issue.details).toEqual([
       '2023.csv overlaps all-years.csv: 2 rows, 2023-01-05 to 2023-12-20',
@@ -441,15 +444,18 @@ describe('detectIssues - data notices', () => {
     const results = createMockCGTResults({
       dataNotices: {
         overlappingRows: [createMockTransaction({ id: 'transactions_csv-200-1' })],
+        importedFiles: [
+          { fileId: 'transactions_csv-200', filename: 'transactions.csv' },
+          { fileId: 'transactions_csv-900', filename: 'transactions.csv' },
+        ],
         importOverlaps: [
           { droppedFileId: 'transactions_csv-200', keptFileId: 'transactions_csv-900', rows: 1, firstDate: '2023-01-05', lastDate: '2023-01-05' },
         ],
         splitConflicts: [],
       },
     })
-    const names = new Map([['transactions_csv-200', 'transactions.csv'], ['transactions_csv-900', 'transactions.csv']])
 
-    const issue = detectIssues([createMockTransaction()], results, names).find(i => i.id === 'overlapping-imports')!
+    const issue = detectIssues([createMockTransaction()], results).find(i => i.id === 'overlapping-imports')!
 
     expect(issue.details).toEqual([
       'transactions.csv (transactions_csv-200) overlaps transactions.csv (transactions_csv-900): 1 row, 2023-01-05',
@@ -560,10 +566,10 @@ describe('detectIssues - ISIN matching', () => {
 })
 
 describe('detectIssues - issues the panel leaves out', () => {
-  it('hides unknown transaction types and unavailable split data', () => {
+  it('reports unknown transaction types and unavailable split data', () => {
     const issues = detectIssues([createMockTransaction({ type: 'UNKNOWN' })], createMockCGTResults({
       dataNotices: { overlappingRows: [], splitConflicts: [], splitDataUnavailableYears: [2024] },
     }))
-    expect(issues).toEqual([])
+    expect(issues.map(issue => issue.code)).toEqual(['SPLIT_DATA_UNAVAILABLE', 'UNKNOWN_TRANSACTION_TYPE'])
   })
 })

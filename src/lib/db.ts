@@ -1,4 +1,5 @@
 import { BrokerType } from '../types/broker'
+import type { ImportDetails } from '../types/cgt'
 import Dexie, { Table } from 'dexie'
 import { GenericTransaction } from '../types/transaction'
 import { FXRate, CachedSplitYear, setCacheBackends } from './cache'
@@ -8,9 +9,7 @@ export type { FXRate, CachedSplitYear }
 /**
  * Imported file metadata
  */
-export interface ImportedFile {
-  fileId: string // Content digest for new files, filename-size for older imports
-  filename: string // Original filename (e.g., 'my-transactions.csv')
+export interface ImportedFile extends ImportDetails {
   broker: string // Detected broker type (e.g., 'Charles Schwab')
   transactionCount: number // Number of transactions imported from this file
   importedAt: string // ISO timestamp when file was imported
