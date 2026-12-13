@@ -28,6 +28,65 @@ function overlapKey(tx: GenericTransaction): string {
   ])
 }
 
+type RowsByFile = Map<string, GenericTransaction[]>
+
+function addRow(files: RowsByFile, fileId: string, tx: GenericTransaction): number {
+  const rows = files.get(fileId)
+  if (rows) return rows.push(tx)
+  files.set(fileId, [tx])
+  return 1
+}
+
+/**
+ * Only financially identical rows reach this step. Distinct broker IDs prove
+ * they are separate executions, even when they have the same price and date.
+ * Older saved rows and some exports lack IDs. Match those against copies not
+ * already accounted for in their own file, then compare any surplus as before.
+ */
+function* executionGroups(files: RowsByFile): Generator<RowsByFile> {
+  const identified = new Map<string, { files: RowsByFile; maxCopies: number }>()
+  const unknown: RowsByFile = new Map()
+  for (const [file, rows] of files) {
+    for (const tx of rows) {
+      const id = tx.broker_transaction_id
+      if (!id) {
+        addRow(unknown, file, tx)
+        continue
+      }
+      let group = identified.get(id)
+      if (!group) {
+        group = { files: new Map(), maxCopies: 0 }
+        identified.set(id, group)
+      }
+      const count = addRow(group.files, file, tx)
+      group.maxCopies = Math.max(group.maxCopies, count)
+    }
+  }
+
+  // With no conflicting IDs, the largest file count already gives the answer.
+  if (identified.size <= 1) {
+    yield files
+    return
+  }
+
+  // For example, two different IDs and three matching legacy rows mean
+  // three fills. The first two legacy rows overlap the two known fills.
+  const surplus: RowsByFile = new Map()
+  for (const [file, rows] of unknown) {
+    let next = 0
+    for (const group of identified.values()) {
+      const present = group.files.get(file)?.length ?? 0
+      for (let i = present; i < group.maxCopies && next < rows.length; i++) {
+        addRow(group.files, file, rows[next++])
+      }
+      if (next === rows.length) break
+    }
+    if (next < rows.length) surplus.set(file, rows.slice(next))
+  }
+  for (const group of identified.values()) yield group.files
+  if (surplus.size) yield surplus
+}
+
 /**
  * Removes rows that appear in more than one imported file.
  *
@@ -36,20 +95,21 @@ function overlapKey(tx: GenericTransaction): string {
  * compares whole files, so without this every overlapping trade would
  * be counted twice: double proceeds, double cost and a doubled pool.
  *
- * Rows match on broker, holding and calculation fields. Identical rows
+ * Rows match on broker, holding, calculation fields and available broker IDs. Identical rows
  * within one file are kept, since separate fills at the same price are real.
  * Across files, the file with the most copies of a row is kept and the copies
  * in other files are dropped.
  *
  * Limitation: two separate accounts at the same broker, imported as separate
- * files, that make exactly the same trade on the same day will be merged.
+ * files, that make exactly the same trade on the same day can still be
+ * merged when their exports lack distinct broker IDs.
  *
  * Returns kept and dropped rows with a summary per pair of overlapping files.
  */
 export function findOverlappingImports(
   transactions: GenericTransaction[]
 ): { kept: GenericTransaction[]; removed: GenericTransaction[]; overlaps: ImportOverlap[] } {
-  const groups = new Map<string, Map<string, GenericTransaction[]>>()
+  const groups = new Map<string, RowsByFile>()
 
   for (const tx of transactions) {
     const fileId = getImportFileId(tx.id)
@@ -61,19 +121,14 @@ export function findOverlappingImports(
       byFile = new Map()
       groups.set(key, byFile)
     }
-    const rows = byFile.get(fileId)
-    if (rows) {
-      rows.push(tx)
-    } else {
-      byFile.set(fileId, [tx])
-    }
+    addRow(byFile, fileId, tx)
   }
 
   const dropped = new Set<GenericTransaction>()
   // One summary per (dropped file, kept file) pair, so the UI can name both
   const overlaps = new Map<string, ImportOverlap>()
-  for (const byFile of groups.values()) {
-    if (byFile.size < 2) continue
+  function removeCopies(byFile: RowsByFile): void {
+    if (byFile.size < 2) return
 
     let keepFile: string | null = null
     let keepCount = 0
@@ -99,6 +154,11 @@ export function findOverlappingImports(
         if (tx.date > overlap.lastDate) overlap.lastDate = tx.date
       }
     }
+  }
+
+  for (const files of groups.values()) {
+    if (files.size < 2) continue
+    for (const byFile of executionGroups(files)) removeCopies(byFile)
   }
 
   if (dropped.size === 0) return { kept: transactions, removed: [], overlaps: [] }

@@ -307,6 +307,27 @@ describe('cgt-visualiser CLI', () => {
       expect(report.taxYears.find(y => y.taxYear === '2024/25')!.netGainOrLossGbp).toBe(629.67)
     })
 
+    it('counts distinct Coinbase Pro fills at the same price in one file or several', async () => {
+      const header = 'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit\n'
+      const first = 'default,12345,XRP-GBP,BUY,2024-05-14T10:42:20.072Z,100,XRP,1,0,-100,GBP\n'
+      const second = 'default,12346,XRP-GBP,BUY,2024-05-14T10:42:20.075Z,100,XRP,1,0,-100,GBP\n'
+      const sale = 'default,12347,XRP-GBP,SELL,2024-07-16T10:42:21.101Z,200,XRP,2,0,400,GBP\n'
+      const a = join(tmp, 'a.csv')
+      const b = join(tmp, 'b.csv')
+      const all = join(tmp, 'all.csv')
+      writeFileSync(a, header + first)
+      writeFileSync(b, header + second + sale)
+      writeFileSync(all, header + first + second + sale)
+
+      for (const files of [[all], [a, b], [b, a]]) {
+        const { code, stdout } = await run(['calculate', ...files, '--strict', ...OFFLINE])
+        const report: CalculateReport = JSON.parse(stdout)
+        expect(report.taxYears[0]).toMatchObject({ disposals: 1, netGainOrLossGbp: 200 })
+        expect(report.warnings).toEqual([])
+        expect(code).toBe(0)
+      }
+    })
+
     it('warns when rows repeated across overlapping files are counted once', async () => {
       const header = 'date,type,symbol,currency,quantity,price,total,fee\n'
       const buy = '2024-05-01,BUY,VOD,GBP,100,1.00,100,0\n'

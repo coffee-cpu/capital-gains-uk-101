@@ -69,7 +69,7 @@ export function normalizeCoinbaseProTransactions(
     const product = row['product']
     const side = row['side']
     const timestamp = row['created at']
-    const tradeId = row['trade id']
+    const tradeId = row['trade id']?.trim()
 
     // Skip rows without essential data
     if (!product || !side || !timestamp) continue
@@ -84,6 +84,9 @@ export function normalizeCoinbaseProTransactions(
     }
 
     const { base, quote } = productPair
+
+    // Scope the fill ID to its market, including on the quote side of a swap.
+    const brokerId = tradeId ? `${base}-${quote}:${tradeId}` : undefined
 
     // Parse numeric fields
     const size = parseCurrency(row['size'])
@@ -111,6 +114,7 @@ export function normalizeCoinbaseProTransactions(
       const transaction: GenericTransaction = {
         id: `${fileId}-${transactionIndex++}`,
         source: BrokerType.COINBASE_PRO,
+        broker_transaction_id: brokerId,
         date,
         type,
         symbol: base,
@@ -152,6 +156,7 @@ export function normalizeCoinbaseProTransactions(
         const sellTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE_PRO,
+          broker_transaction_id: brokerId,
           date,
           type: TransactionType.SELL,
           symbol: quote,
@@ -173,6 +178,7 @@ export function normalizeCoinbaseProTransactions(
         const buyTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE_PRO,
+          broker_transaction_id: brokerId,
           date,
           type: TransactionType.BUY,
           symbol: base,
@@ -196,6 +202,7 @@ export function normalizeCoinbaseProTransactions(
         const sellTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE_PRO,
+          broker_transaction_id: brokerId,
           date,
           type: TransactionType.SELL,
           symbol: base,
@@ -213,6 +220,7 @@ export function normalizeCoinbaseProTransactions(
         const buyTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE_PRO,
+          broker_transaction_id: brokerId,
           date,
           type: TransactionType.BUY,
           symbol: quote,

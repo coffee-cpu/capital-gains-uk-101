@@ -228,6 +228,7 @@ export function normalizeTrading212Transactions(
       const transaction: GenericTransaction = {
         id: `${fileId}-${index + 1}`,
         source: BrokerType.TRADING212,
+        broker_transaction_id: row['ID']?.trim() || undefined,
         date,
         type,
         symbol: ticker || '',

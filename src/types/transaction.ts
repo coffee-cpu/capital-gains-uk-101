@@ -35,6 +35,7 @@ export type TransactionTypeValue = typeof TransactionType[keyof typeof Transacti
 export const GenericTransactionSchema = z.object({
   id: z.string().describe('Locally generated unique identifier'),
   source: z.string().describe('Broker or source file name'),
+  broker_transaction_id: z.string().optional().describe('Stable broker reference for matching overlapping exports. Several rows can belong to one execution.'),
   symbol: z.string().describe('Stock ticker or ISIN code'),
   name: z.string().nullable().describe('Full name of the asset'),
   date: z.string().date().describe('Transaction date in YYYY-MM-DD format'),

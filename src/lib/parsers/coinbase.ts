@@ -232,6 +232,7 @@ export function normalizeCoinbaseTransactions(
       const interestTransaction: GenericTransaction = {
         id: `${fileId}-${transactionIndex++}`,
         source: BrokerType.COINBASE,
+        broker_transaction_id: row['ID']?.trim() || undefined,
         date,
         type: 'INTEREST',
         symbol: asset,
@@ -249,6 +250,7 @@ export function normalizeCoinbaseTransactions(
       const buyTransaction: GenericTransaction = {
         id: `${fileId}-${transactionIndex++}`,
         source: BrokerType.COINBASE,
+        broker_transaction_id: row['ID']?.trim() || undefined,
         date,
         type: TransactionType.BUY,
         symbol: asset,
@@ -275,6 +277,7 @@ export function normalizeCoinbaseTransactions(
       const sellTransaction: GenericTransaction = {
         id: `${fileId}-${transactionIndex++}`,
         source: BrokerType.COINBASE,
+        broker_transaction_id: row['ID']?.trim() || undefined,
         date,
         type: TransactionType.SELL,
         symbol: asset,
@@ -299,6 +302,7 @@ export function normalizeCoinbaseTransactions(
         const buyTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE,
+          broker_transaction_id: row['ID']?.trim() || undefined,
           date,
           type: TransactionType.BUY,
           symbol: convertInfo.acquiredAsset,
@@ -331,6 +335,7 @@ export function normalizeCoinbaseTransactions(
     const transaction: GenericTransaction = {
       id: `${fileId}-${transactionIndex++}`,
       source: BrokerType.COINBASE,
+      broker_transaction_id: row['ID']?.trim() || undefined,
       date,
       type,
       symbol: asset,
