@@ -151,6 +151,25 @@ describe('findDataIssues', () => {
     expect(issueFor(true).remedy).toBeUndefined()
   })
 
+  it('names each affected file without adding up potentially overlapping skipped trades', () => {
+    const [issue] = findDataIssues({
+      transactions: [],
+      disposals: [],
+      dataNotices: {
+        ...NO_NOTICES,
+        importedFiles: [
+          { fileId: 'a', filename: 'year.csv', skippedRows: [{ row: 3, reason: 'bad date' }] },
+          { fileId: 'b', filename: 'all.csv', skippedRows: [{ row: 7, reason: 'bad date' }] },
+          { fileId: 'c', filename: 'clean.csv', skippedRows: [] },
+        ],
+      },
+    })
+    expect(issue.count).toBeUndefined()
+    expect(issue.description).toContain('Rows from 2 files')
+    expect(issue.description).toContain('"year.csv" (row 3: bad date)')
+    expect(issue.description).toContain('"all.csv" (row 7: bad date)')
+  })
+
   it('notes a history with purchases but no sales', () => {
     const issues = findDataIssues({
       transactions: [tx()],

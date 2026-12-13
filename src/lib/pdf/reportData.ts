@@ -19,10 +19,15 @@ const INCOME_TYPES = new Set<string>(['DIVIDEND', 'INTEREST', 'TAX_ON_DIVIDEND',
  */
 export function importWarnings(transactions: EnrichedTransaction[], notices?: DataNotices): string[] {
   const warnings: string[] = []
-  const skipped = (notices?.importedFiles ?? []).reduce(
-    (count, file) => count + (file.skippedRows?.filter(row => !row.exempt).length ?? 0), 0
-  )
-  if (skipped) warnings.push(`Skipped ${skipped} input row${skipped === 1 ? '' : 's'}. Check the import warnings and correct the source files.`)
+  const skippedByFile = (notices?.importedFiles ?? [])
+    .map(file => file.skippedRows?.filter(row => !row.exempt).length ?? 0)
+    .filter(count => count > 0)
+  if (skippedByFile.length) {
+    const summary = skippedByFile.length > 1
+      ? `Skipped rows in ${skippedByFile.length} input files`
+      : `Skipped ${skippedByFile[0]} input row${skippedByFile[0] === 1 ? '' : 's'}`
+    warnings.push(`${summary}. Check the import warnings and correct the source files.`)
+  }
   const unknown = transactions.filter(tx => tx.type === 'UNKNOWN').length
   if (unknown) warnings.push(`Excluded ${unknown} transaction${unknown === 1 ? '' : 's'} with an unrecognised type. Check for missing trades.`)
   const years = notices?.splitDataUnavailableYears

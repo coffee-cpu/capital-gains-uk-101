@@ -163,6 +163,22 @@ describe('CGT report document', () => {
     expect(lines).not.toContain('bad date')
   })
 
+  it('counts files with skipped trades across exports, excluding exempt-only files', () => {
+    const lines = textLines(buildCGTReportDocument(fakeLibrary, {
+      taxYearSummary: summary([]), disposals: [], transactions: [],
+      dataNotices: {
+        overlappingRows: [], splitConflicts: [],
+        importedFiles: [
+          { fileId: 'a', filename: 'year.csv', skippedRows: [{ row: 3, reason: 'bad date' }] },
+          { fileId: 'b', filename: 'all.csv', skippedRows: [{ row: 7, reason: 'bad date' }] },
+          { fileId: 'c', filename: 'gilts.csv', skippedRows: [{ reason: 'gilt', exempt: true }] },
+        ],
+      },
+    })).join('\n')
+    expect(lines).toContain('Skipped rows in 2 input files.')
+    expect(lines).not.toContain('year.csv')
+  })
+
   it('always ends with the disclaimer', () => {
     expect(render([])).toContain(REPORT_DISCLAIMER)
   })

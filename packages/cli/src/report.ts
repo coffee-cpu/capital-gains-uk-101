@@ -34,8 +34,9 @@ export interface ReportWarning {
 
 /** These entries stay in warnings[] for JSON clients but do not fail --strict. */
 export function isNotice(warning: ReportWarning): boolean {
-  // The web app treats overlap removal and ISIN matches as informational.
-  // Both can change gains, so --strict still flags them for review.
+  // The web app treats OVERLAPPING_ROWS_REMOVED and SYMBOLS_MATCHED_BY_ISIN as informational.
+  // Removing duplicates and matching tickers by ISIN can both change gains. The CLI
+  // keeps both under Warnings, outside Notes, so either one fails --strict.
   return warning.code === 'NO_DISPOSALS' || warning.code === 'IB_INFERRED_SHORT_EXPIRY'
 }
 
