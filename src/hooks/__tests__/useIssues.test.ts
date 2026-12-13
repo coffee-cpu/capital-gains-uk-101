@@ -517,8 +517,7 @@ describe('detectIssues - stock splits without a ratio', () => {
 
   it('does not claim the data lacks the split when it could not be downloaded', () => {
     const action = issueFor(true, true).remedy!.web
-    expect(action).toContain("couldn't be downloaded")
-    expect(action).toContain('reload the page')
+    expect(action).toContain('Stock Split Data Unavailable')
     expect(action).not.toContain("doesn't have this split")
   })
 })

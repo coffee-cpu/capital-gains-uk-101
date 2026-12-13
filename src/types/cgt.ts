@@ -207,6 +207,7 @@ export interface ImportOverlap {
 }
 
 export interface ImportDetails {
+  /** Content digest for new files, filename and size for older imports. */
   fileId: string
   filename: string
   /** Absent on older imports, which did not save skipped rows. */

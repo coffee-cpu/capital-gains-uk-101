@@ -204,7 +204,7 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
           }
         : splitDataUnavailableYears.length > 0
           ? {
-              web: `Community split data couldn't be downloaded, so it may still have this split: reload the page to try again. If the warning stays, ${ADD_SPLIT_ROW_WEB}`,
+              web: `See "Stock Split Data Unavailable" below. If the ratio is still missing after retrying, ${ADD_SPLIT_ROW_WEB}`,
               cli: `Community split data couldn't be downloaded (see SPLIT_DATA_UNAVAILABLE), so it may still have this split: run again online, or ${ADD_SPLIT_ROW_CLI}`,
             }
           : {

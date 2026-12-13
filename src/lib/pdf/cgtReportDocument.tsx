@@ -342,10 +342,10 @@ function createCGTReportDocument(
       ? { date: '10%', type: '18%', symbol: '14%', quantity: '9%', price: '13%', value: '14%', fee: '11%', fxRate: '11%' }
       : { date: '11%', type: '23%', symbol: '20%', quantity: '11%', price: '12%', value: '12%', fee: '11%', fxRate: '0%' }
 
-    const warnings = importWarnings(transactions, dataNotices)
     const issues = findReportDataIssues(taxYearSummary, disposals, transactions)
     const hasIssues = issues.missingFx.length > 0 || issues.incompleteDisposals.length > 0
     const fxSources = fxSourcesUsed(taxYearSummary, disposals, transactions)
+    const warnings = importWarnings(transactions, dataNotices)
     const sa108 = sa108Rows(taxYearSummary.taxYear, disposals)
     // Same-day sales of one asset were combined into one disposal: the SA108
     // count is then lower than the number of sales listed under Disposal Details
