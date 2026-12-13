@@ -1,6 +1,7 @@
 import { describeSkippedRows, importCSVText } from '../../../../src/lib/import'
 import { genericCSVExportProblem, transactionsToGenericCSV } from '../../../../src/utils/csvExport'
 import { deduplicateTransactions } from '../../../../src/utils/deduplication'
+import { BrokerType } from '../../../../src/types/broker'
 import { GenericTransaction } from '../../../../src/types/transaction'
 import { InputFile } from '../inputs'
 import { CliError, ExitCode } from '../meta'
@@ -17,7 +18,7 @@ export function normalize(files: InputFile[]): {
   csv: string
   transactions: number
   skippedFiles: string[]
-  /** One message per file whose rows couldn't all be read */
+  /** Files with unreadable rows and any missing Schwab award prices */
   skippedRowMessages: string[]
   /** Rows dropped because an identical row from the same broker is in another input file */
   overlappingRows: number
@@ -49,6 +50,16 @@ export function normalize(files: InputFile[]): {
   }
 
   const { transactions: deduplicated, overlappingRows } = deduplicateTransactions(transactions)
+  // Check after deduplication so a matching Equity Awards file resolves the gap.
+  const missingAwards = deduplicated.filter(tx => tx.source === BrokerType.SCHWAB && tx.ignored && tx.incomplete)
+  if (missingAwards.length) {
+    const symbols = [...new Set(missingAwards.map(tx => tx.symbol))]
+    const rows = missingAwards.length === 1 ? 'row' : 'rows'
+    skippedRowMessages.push(
+      `Left out ${missingAwards.length} Schwab Stock Plan Activity ${rows} for ${symbols.join(', ')} with no price. ` +
+      'Include the matching Equity Awards export to supply the missing purchases.'
+    )
+  }
   const kept = deduplicated.filter(tx => !tx.ignored)
   const problem = genericCSVExportProblem(kept)
   if (problem) throw new CliError(problem, ExitCode.INPUT)

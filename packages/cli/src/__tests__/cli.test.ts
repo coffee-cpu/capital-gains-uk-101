@@ -455,20 +455,22 @@ describe('cgt-visualiser CLI', () => {
   })
 
   describe('normalize', () => {
-    const cgtTotals = (report: CalculateReport) =>
-      report.taxYears.map(y => [y.taxYear, y.disposals, y.proceedsGbp, y.allowableCostsGbp, y.gainsGbp, y.lossesGbp, y.netGainOrLossGbp, y.dividends, y.interest])
+    const csvFiles = ['e2e/fixtures', 'public/examples'].flatMap(dir =>
+      readdirSync(join(REPO_ROOT, dir)).filter(name => name.endsWith('.csv')).map(name => join(dir, name))
+    )
+    const warningCodes = (report: CalculateReport) => report.warnings.map(w => w.code).sort()
     const options = { taxYear: null, fxSource: 'HMRC_MONTHLY' as const, autoSplits: false, offline: true, details: false }
 
     // normalize → calculate must give the same gains as calculate on the originals,
     // or normalize must refuse to write a file
-    it.each(readdirSync(FIXTURES).filter(f => f.endsWith('.csv')))('%s round-trips or is refused', async name => {
+    it.each(csvFiles)('%s round-trips or is refused', async path => {
       useConstantRates()
-      const files = await readInputFiles([fixture(name)])
+      const files = await readInputFiles([join(REPO_ROOT, path)])
       const original = await calculate(files, options)
 
-      let csv: string
+      let converted: ReturnType<typeof normalize>
       try {
-        csv = normalize(files).csv
+        converted = normalize(files)
       } catch (error) {
         expect(error).toBeInstanceOf(CliError)
         expect((error as CliError).message).toContain('options or short sells')
@@ -476,9 +478,36 @@ describe('cgt-visualiser CLI', () => {
         expect(transactions.some(tx => tx.is_short_sell || tx.option_type)).toBe(true)
         return
       }
-      const roundTrip = await calculate([{ path: 'generic.csv', name: 'generic.csv', text: csv, fileId: 'generic' }], options)
+      const roundTrip = await calculate([{ path: 'generic.csv', name: 'generic.csv', text: converted.csv, fileId: 'generic' }], options)
 
-      expect(cgtTotals(roundTrip)).toEqual(cgtTotals(original))
+      expect(roundTrip.taxYears).toEqual(original.taxYears)
+      // Excluded rows are reported during conversion. A new skipped row on
+      // reading the output or a lost warning on retained data is a regression.
+      const warnings = warningCodes(original)
+      const excluded = new Set(['SKIPPED_ROWS', 'INCOMPLETE_STOCK_PLAN'])
+      expect(converted.skippedRowMessages).toHaveLength(warnings.filter(code => excluded.has(code)).length)
+      expect(warningCodes(roundTrip)).toEqual(warnings.filter(code => !excluded.has(code)))
+    })
+
+    it('warns when omitting an unpriced vest unless Equity Awards supplies it', async () => {
+      const file = join(tmp, 'schwab.csv')
+      const out = join(tmp, 'generic.csv')
+      writeFileSync(file, [
+        'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+        '08/15/2024,Stock Plan Activity,AAPL,APPLE INC,52,,,',
+      ].join('\n'))
+      const missing = await run(['normalize', file, '-o', out])
+      expect(missing.code).toBe(0)
+      expect(missing.stderr).toContain('Left out 1 Schwab Stock Plan Activity row for AAPL')
+      expect(missing.stderr).toContain('Equity Awards')
+      expect(readFileSync(out, 'utf8')).not.toContain('AAPL')
+
+      const awards = fixture('schwab-equity-awards-buy-only.csv')
+      const coveredFile = join(tmp, 'covered.csv')
+      const covered = await run(['normalize', file, awards, '-o', coveredFile])
+      expect(covered.code).toBe(0)
+      expect(covered.stderr).not.toContain('Warning')
+      expect(readFileSync(coveredFile, 'utf8')).toContain('2024-08-15,BUY,AAPL')
     })
 
     it('keeps broker stock split ratios', () => {
