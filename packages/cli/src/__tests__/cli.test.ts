@@ -484,6 +484,7 @@ describe('cgt-visualiser CLI', () => {
       // Excluded rows are reported during conversion. A new skipped row on
       // reading the output or a lost warning on retained data is a regression.
       const warnings = warningCodes(original)
+      // Each case has one input file, so there is at most one message per kind.
       const excluded = new Set(['SKIPPED_ROWS', 'INCOMPLETE_STOCK_PLAN'])
       expect(converted.skippedRowMessages).toHaveLength(warnings.filter(code => excluded.has(code)).length)
       expect(warningCodes(roundTrip)).toEqual(warnings.filter(code => !excluded.has(code)))
