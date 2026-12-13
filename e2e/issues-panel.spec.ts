@@ -218,26 +218,14 @@ test.describe('IssuesPanel', () => {
     // Wait for processing
     await expect(page.getByText(/file\(s\) imported successfully/i)).toBeVisible({ timeout: 10000 })
 
-    // Wait for enrichment
-    await page.waitForTimeout(2000)
-
-    // IssuesPanel should be visible
-    const issuesPanelButton = await getIssuesPanelButton(page)
-    await expect(issuesPanelButton).toBeVisible()
-
-    // Click to toggle - check for content visibility change
-    const expandedContent = page.locator('.border-t.border-gray-100')
-
-    // First click - should toggle state
-    await issuesPanelButton.click()
-    await page.waitForTimeout(300)
-
-    // Second click - should toggle back
-    await issuesPanelButton.click()
-    await page.waitForTimeout(300)
-
-    // Panel should still be functional
-    await expect(issuesPanelButton).toBeVisible()
+    const button = await getIssuesPanelButton(page)
+    const details = page.getByText('FX Rate Errors', { exact: true })
+    await expect(button).toBeVisible()
+    await expect(details).toBeHidden()
+    await button.click()
+    await expect(details).toBeVisible()
+    await button.click()
+    await expect(details).toBeHidden()
   })
 
   test('should show affected items for issues', async ({ page }) => {

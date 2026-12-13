@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
     branches:
       - main
@@ -13,7 +14,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Supersede old PR runs, but let an in-flight Pages deployment finish.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-and-unit:
@@ -32,8 +34,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The About page's project stats are fetched here, not in the browser.
+      # If GitHub can't be reached the committed numbers are used.
+      - name: Refresh project stats
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: node scripts/update-coding-stats.mjs
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
       - name: Build
         run: npm run build
+
+      - name: Copy CNAME to dist
+        run: cp CNAME dist/CNAME
+
+      - name: Type-check browser tests
+        run: npm run typecheck:e2e
 
       - name: Lint
         run: npm run lint
@@ -56,6 +74,15 @@ jobs:
       - name: CLI smoke test on oldest supported Node
         run: bash packages/cli/scripts/smoke-test.sh
 
+      - name: Save the production build for browser tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   e2e:
     name: E2E tests
     needs: build-and-unit
@@ -76,8 +103,22 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Run E2E tests
+      - name: Download the production build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: dist/
+
+      - name: Run E2E tests against the production build
         run: npm run test:e2e
+        env:
+          E2E_PREVIEW: '1'
+
+      - name: Package the tested site for Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: './dist'
 
       - name: Upload Playwright artifacts on failure
         if: failure()
@@ -89,3 +130,22 @@ jobs:
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: e2e
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

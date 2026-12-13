@@ -118,6 +118,10 @@ npm run build      # production build
 npm run build:cli  # build the command-line tool
 ```
 
+CI type-checks the browser tests with `npm run typecheck:e2e` and runs Playwright against the production build. To reproduce that locally, run `npm run build` followed by `E2E_PREVIEW=1 npm run test:e2e` on a free port. Set `E2E_PORT` if port 3000 is in use.
+
+After all checks pass on `main`, CI publishes the same build to GitHub Pages. To redeploy manually, run the CI workflow on `main`.
+
 Built with React 19, TypeScript, Vite, Tailwind CSS v4, Zustand, Dexie (IndexedDB), Zod and @react-pdf/renderer. The HMRC rules are specified in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
 
 The CLI lives in the `packages/cli` npm workspace. To release it, set the version in `packages/cli/package.json` and push a matching `cli-v<version>` tag (e.g. `cli-v0.1.0`). The `Publish CLI to npm` workflow tests, builds and publishes it, then creates a GitHub Release. See [docs/RELEASING_CLI.md](docs/RELEASING_CLI.md), including the one-time npm setup.
