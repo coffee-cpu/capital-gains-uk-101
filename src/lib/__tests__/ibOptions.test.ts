@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest'
+import { importCSVText } from '../import'
+import { runPipeline } from '../pipeline'
+import type { GenericTransaction } from '../../types/transaction'
+
+const buy = '2024-05-05,U123,Call,Buy,GLD   241220C00580000,1,1,-100,0,-100'
+const second = '2024-06-05,U123,Call,Buy,GLD   241220C00580000,1,2,-200,0,-200'
+const sale = '2024-07-05,U123,Call,Sell,GLD   241220C00580000,-1,3,300,0,300'
+const short = sale.replace('2024-07-05', '2024-04-10')
+
+function statement(file: string, ...rows: string[]) {
+  const text = [
+    'Statement,Header,Field Name,Field Value',
+    'Statement,Data,Title,Transaction History',
+    'Summary,Header,Field Name,Field Value',
+    'Summary,Data,Base Currency,GBP',
+    'Transaction History,Header,Date,Account,Description,Transaction Type,Symbol,Quantity,Price,Gross Amount ,Commission,Net Amount',
+    ...rows.map(row => 'Transaction History,Data,' + row),
+  ].join('\n')
+  return importCSVText(text, file).transactions
+}
+
+async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01') {
+  const result = await runPipeline(rows, { autoSplits: false, referenceDate })
+  return result!
+}
+
+describe('Interactive Brokers option history', () => {
+  it('expires the combined holding once regardless of file boundaries and import order', async () => {
+    const a = statement('a', buy)
+    const b = statement('b', second)
+    expect(a.map(tx => tx.type)).toEqual(['BUY'])
+    for (const rows of [statement('both', buy, second), [...a, ...b], [...b, ...a]]) {
+      const result = await calculate(rows)
+      expect(result.disposals).toMatchObject([{
+        disposal: { type: 'OPTIONS_EXPIRED', quantity: -2 }, gainOrLossGbp: -300, isIncomplete: false,
+      }])
+      expect(result.dataNotices?.overlappingRows).toHaveLength(0)
+    }
+  })
+
+  it('matches a short covered after 56 days across statements', async () => {
+    const result = await calculate([...statement('b', second), ...statement('a', short)])
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_OPEN', is_short_sell: true },
+      gainOrLossGbp: 100, isIncomplete: false, matchings: [{ rule: 'SHORT_SELL' }],
+    }])
+    expect(result.transactions.some(tx => tx.type === 'OPTIONS_EXPIRED')).toBe(false)
+  })
+
+  it('expires only the remaining contracts after a partial close and overlapping imports', async () => {
+    const result = await calculate([...statement('a', buy, second), ...statement('b', second, sale)])
+    expect(result.dataNotices?.overlappingRows).toHaveLength(1)
+    expect(result.transactions.filter(tx => tx.type === 'OPTIONS_EXPIRED')).toMatchObject([{ quantity: -1 }])
+    expect(result.taxYearSummaries[0].netGainOrLossGbp).toBeCloseTo(0)
+  })
+
+  it('replaces stale per-file guesses on every run without modifying the stored rows', async () => {
+    const [old] = statement('old', buy)
+    const rows: GenericTransaction[] = [
+      { ...old, type: 'OPTIONS_BUY_TO_OPEN' },
+      { ...old, id: 'old-exp-2', type: 'OPTIONS_EXPIRED', date: '2024-12-20', quantity: -1, price: 0, total: 0 },
+    ]
+    expect((await calculate(rows, '2024-12-19')).disposals).toHaveLength(0)
+    expect((await calculate(rows)).disposals[0].gainOrLossGbp).toBe(-100)
+    const closed = await calculate([...rows, ...statement('all', buy, sale)])
+    expect(closed.disposals).toMatchObject([{ gainOrLossGbp: 200 }])
+    expect(closed.dataNotices?.overlappingRows).toHaveLength(1)
+    expect(rows.map(tx => tx.type)).toEqual(['OPTIONS_BUY_TO_OPEN', 'OPTIONS_EXPIRED'])
+  })
+
+  it('does not infer a second closure for an assigned short position', async () => {
+    const assignment = second.replace(',Buy,', ',Assignment,')
+    const result = await calculate([...statement('a', short), ...statement('b', assignment)])
+    expect(result.transactions.map(tx => tx.type)).toEqual(['OPTIONS_SELL_TO_OPEN', 'OPTIONS_ASSIGNED'])
+    const missing = await calculate(statement('only', assignment))
+    expect(missing.transactions.map(tx => tx.type)).toEqual(['OPTIONS_ASSIGNED'])
+  })
+
+  it('allocates proceeds and fees once when a sale closes a long and opens a short', async () => {
+    const reversal = sale.replace('-1,3,300,0,300', '-2,3,600,-2,598')
+    const result = await calculate(statement('both', buy, reversal))
+    expect(result.transactions.filter(tx => tx.date === '2024-07-05')).toMatchObject([
+      { type: 'OPTIONS_SELL_TO_CLOSE', fee: 1, total: 300, quantity: 1 },
+      { type: 'OPTIONS_SELL_TO_OPEN', fee: 1, total: 300, quantity: 1 },
+    ])
+    expect(result.taxYearSummaries[0].netGainOrLossGbp).toBeCloseTo(498)
+    expect(new Set(result.transactions.map(tx => tx.id)).size).toBe(result.transactions.length)
+  })
+})

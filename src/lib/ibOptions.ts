@@ -1,0 +1,107 @@
+import { BrokerType } from '../types/broker'
+import type { GenericTransaction } from '../types/transaction'
+
+function isIBOption(tx: GenericTransaction): boolean {
+  return tx.source === BrokerType.INTERACTIVE_BROKERS && !!tx.option_type && !!tx.expiration_date
+}
+
+/**
+ * Old sessions include per-file guesses. Restore the original trade side
+ * before comparing overlapping statements, without changing stored records.
+ */
+export function ibStatementRows(rows: GenericTransaction[]): GenericTransaction[] {
+  const result: GenericTransaction[] = []
+  for (const tx of rows) {
+    if (isIBOption(tx)) {
+      if (tx.type === 'OPTIONS_EXPIRED' && /-exp-\d+$/.test(tx.id)) continue
+      if (tx.type === 'OPTIONS_BUY_TO_OPEN' || tx.type === 'OPTIONS_BUY_TO_CLOSE') {
+        result.push({ ...tx, type: 'BUY' })
+        continue
+      }
+      if (tx.type === 'OPTIONS_SELL_TO_OPEN' || tx.type === 'OPTIONS_SELL_TO_CLOSE') {
+        result.push({ ...tx, type: 'SELL' })
+        continue
+      }
+    }
+    result.push(tx)
+  }
+  return result
+}
+
+/** A single fill can close an existing position and open the opposite one. */
+function leg(tx: GenericTransaction, quantity: number, opening: boolean): GenericTransaction {
+  const buy = tx.type === 'BUY'
+  const fraction = quantity / Math.abs(tx.quantity!)
+  return {
+    ...tx,
+    id: opening && fraction < 1 ? `${tx.id}-open` : tx.id,
+    type: buy
+      ? opening ? 'OPTIONS_BUY_TO_OPEN' : 'OPTIONS_BUY_TO_CLOSE'
+      : opening ? 'OPTIONS_SELL_TO_OPEN' : 'OPTIONS_SELL_TO_CLOSE',
+    is_short_sell: !buy && opening,
+    quantity,
+    total: tx.total == null ? null : tx.total * fraction,
+    fee: tx.fee == null ? null : tx.fee * fraction,
+  }
+}
+
+/**
+ * IB Transaction History supplies a side, not an opening/closing instruction.
+ * Replay each contract once across all statements. With only a calendar date,
+ * process buys before sales and assignments last, independent of file order.
+ */
+export function replayIBOptions(
+  rows: GenericTransaction[],
+  referenceDate = new Date().toISOString().slice(0, 10)
+): GenericTransaction[] {
+  const trades = rows.filter(tx => isIBOption(tx) && !tx.ignored &&
+    (tx.type === 'BUY' || tx.type === 'SELL' || tx.type === 'OPTIONS_ASSIGNED'))
+  if (trades.length === 0) return rows
+  const priority = (tx: GenericTransaction) => tx.type === 'BUY' ? 0 : tx.type === 'SELL' ? 1 : 2
+  trades.sort((a, b) => a.date.localeCompare(b.date) || priority(a) - priority(b) ||
+    (a.price ?? 0) - (b.price ?? 0) || (a.quantity ?? 0) - (b.quantity ?? 0) || (a.fee ?? 0) - (b.fee ?? 0))
+
+  const positions = new Map<string, { balance: number; last: GenericTransaction }>()
+  const tradeSet = new Set(trades)
+  const result = rows.filter(tx => !tradeSet.has(tx))
+  for (const tx of trades) {
+    const balance = positions.get(tx.symbol)?.balance ?? 0
+    const quantity = Math.abs(tx.quantity ?? 0)
+    if (tx.type === 'OPTIONS_ASSIGNED') {
+      // Older imports stripped the sign. An assignment closes the held side.
+      const delta = balance > 0 ? -quantity : quantity
+      result.push(balance ? { ...tx, quantity: tx.quantity == null ? null : delta } : tx)
+      // Missing history cannot turn an assignment into a new open position.
+      const remaining = Math.sign(balance) * Math.max(0, Math.abs(balance) - quantity)
+      positions.set(tx.symbol, { balance: remaining, last: tx })
+      continue
+    }
+
+    if (!quantity) {
+      result.push(tx)
+      continue
+    }
+    const delta = tx.type === 'BUY' ? quantity : -quantity
+    const closing = balance * delta < 0 ? Math.min(quantity, Math.abs(balance)) : 0
+    if (closing) result.push(leg(tx, closing, false))
+    if (quantity > closing) result.push(leg(tx, quantity - closing, true))
+    positions.set(tx.symbol, { balance: balance + delta, last: tx })
+  }
+
+  for (const { balance, last } of positions.values()) {
+    if (!balance || !last.expiration_date || last.expiration_date > referenceDate) continue
+    result.push({
+      ...last,
+      id: `${last.id}-expiry`,
+      name: `${last.underlying_symbol} ${last.option_type} $${last.strike_price} expired`,
+      date: last.expiration_date,
+      type: 'OPTIONS_EXPIRED',
+      quantity: -balance,
+      price: 0,
+      total: 0,
+      fee: null,
+      notes: 'Synthetic: assumed expired (no closing activity found)',
+    })
+  }
+  return result
+}

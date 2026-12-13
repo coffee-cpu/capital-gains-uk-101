@@ -1,4 +1,4 @@
-import { GenericTransaction, TransactionType, TransactionTypeValue } from '../../types/transaction'
+import { GenericTransaction, TransactionType } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
 import { CSVPreprocessor } from './fileUtils'
@@ -196,13 +196,11 @@ function createBaseTransaction(
  *
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file
- * @param referenceDate Optional reference date (YYYY-MM-DD) for synthetic expiration injection. Defaults to today.
  * @param skippedRows If given, receives the bond trades that were left out
  */
 export function normalizeInteractiveBrokersTransactions(
   rows: RawCSVRow[],
   fileId: string,
-  referenceDate?: string,
   skippedRows?: SkippedRow[]
 ): GenericTransaction[] {
   const transactions: GenericTransaction[] = []
@@ -217,60 +215,18 @@ export function normalizeInteractiveBrokersTransactions(
   )
   dataRows.sort((a, b) => (a['Date'] || '').localeCompare(b['Date'] || ''))
 
-  // Track net options positions for synthetic expiration injection
-  const optionsPositions = new Map<string, number>()
-
   for (const row of dataRows) {
     const bondTrade = describeBondTrade(row)
     if (bondTrade) {
       skippedRows?.push(bondTrade)
       continue
     }
-    const normalized = normalizeIBTransactionHistoryRow(row, fileId, rowIndex, baseCurrency, optionsPositions)
+    const normalized = normalizeIBTransactionHistoryRow(row, fileId, rowIndex, baseCurrency)
     if (normalized) {
       transactions.push(normalized)
       rowIndex++
     }
   }
-
-  // Inject synthetic OPTIONS_EXPIRED for options with remaining positions past expiration
-  const today = referenceDate ?? new Date().toISOString().split('T')[0]
-  for (const [symbol, netPosition] of optionsPositions) {
-    if (netPosition === 0) continue
-
-    const parsed = parseIBOptionsSymbol(symbol)
-    if (!parsed || parsed.expirationDate > today) continue
-
-    // Position still open past expiration — inject synthetic expiration
-    const absQty = Math.abs(netPosition)
-    transactions.push({
-      id: `${fileId}-exp-${rowIndex}`,
-      source: BrokerType.INTERACTIVE_BROKERS,
-      name: `${parsed.underlying} ${parsed.optionType} $${parsed.strikePrice} expired`,
-      date: parsed.expirationDate,
-      currency: baseCurrency,
-      ratio: null,
-      incomplete: false,
-      ignored: false,
-      symbol,
-      type: TransactionType.OPTIONS_EXPIRED,
-      // Negative qty for long positions (disposal), positive for short (acquisition)
-      quantity: netPosition > 0 ? -absQty : absQty,
-      price: 0,
-      total: 0,
-      fee: null,
-      notes: 'Synthetic: assumed expired (no closing activity found)',
-      underlying_symbol: parsed.underlying,
-      option_type: parsed.optionType,
-      strike_price: parsed.strikePrice,
-      expiration_date: parsed.expirationDate,
-      // IB amounts already include the 100-share contract multiplier, so don't set contract_size
-    })
-    rowIndex++
-  }
-
-  // Sort final list by date
-  transactions.sort((a, b) => a.date.localeCompare(b.date))
 
   return transactions
 }
@@ -305,8 +261,7 @@ function normalizeIBTransactionHistoryRow(
   row: RawCSVRow,
   fileId: string,
   rowIndex: number,
-  baseCurrency: string,
-  optionsPositions: Map<string, number>
+  baseCurrency: string
 ): GenericTransaction | null {
   const transactionType = row['Transaction Type']?.trim()
   if (!transactionType) {
@@ -325,7 +280,7 @@ function normalizeIBTransactionHistoryRow(
 
   // Handle trade transactions (Buy, Sell, Assignment)
   if (TRADE_TYPES.has(transactionType)) {
-    return normalizeTradeRow(row, fileId, rowIndex, baseCurrency, transactionType, date, description, optionsPositions)
+    return normalizeTradeRow(row, fileId, rowIndex, baseCurrency, transactionType, date, description)
   }
 
   // Handle dividend transactions
@@ -422,8 +377,7 @@ function normalizeTradeRow(
   baseCurrency: string,
   transactionType: string,
   date: string,
-  description: string | undefined,
-  optionsPositions: Map<string, number>
+  description: string | undefined
 ): GenericTransaction | null {
   const symbol = row['Symbol']?.trim()
 
@@ -451,30 +405,16 @@ function normalizeTradeRow(
     // but Buy/Sell rows with unparseable quantity would otherwise fall into the selling branch below
     if (rawQuantity === null && transactionType !== 'Assignment') return null
 
-    // Determine options transaction type using position tracking
-    const currentPosition = optionsPositions.get(symbol) || 0
-    let type: TransactionTypeValue
-
-    if (transactionType === 'Assignment') {
-      type = TransactionType.OPTIONS_ASSIGNED
-    } else if (rawQuantity !== null && rawQuantity > 0) {
-      // Buying: if we're short, this closes; otherwise opens
-      type = currentPosition < 0 ? TransactionType.OPTIONS_BUY_TO_CLOSE : TransactionType.OPTIONS_BUY_TO_OPEN
-    } else {
-      // Selling: if we're long, this closes; otherwise opens
-      type = currentPosition > 0 ? TransactionType.OPTIONS_SELL_TO_CLOSE : TransactionType.OPTIONS_SELL_TO_OPEN
-    }
-
-    // Update position tracking (rawQuantity is positive for buys, negative for sells)
-    if (rawQuantity !== null) {
-      optionsPositions.set(symbol, currentPosition + rawQuantity)
-    }
+    // Opening or closing depends on trades in other statements. Store only
+    // the side and contract here. The pipeline replays the combined history.
+    const type = transactionType === 'Assignment' ? TransactionType.OPTIONS_ASSIGNED
+      : (rawQuantity ?? 0) > 0 ? TransactionType.BUY : TransactionType.SELL
 
     return {
       ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
       symbol,
       type,
-      quantity,
+      quantity: transactionType === 'Assignment' ? rawQuantity : quantity,
       price,
       total,
       fee: commission || null,
