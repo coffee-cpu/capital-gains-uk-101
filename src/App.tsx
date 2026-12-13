@@ -21,6 +21,7 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [showSessionDialog, setShowSessionDialog] = useState(false)
   const [dbState, setDbState] = useState<'opening' | 'ready' | 'failed'>('opening')
+  const [storageError, setStorageError] = useState('')
   const [pendingTransactionCount, setPendingTransactionCount] = useState(0)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [fileSources, setFileSources] = useState<string[]>([])
@@ -70,6 +71,7 @@ function App() {
     }).catch(error => {
       if (cancelled) return
       console.error('Failed to open the saved session:', error)
+      setStorageError(error instanceof Error ? error.name : 'Storage error')
       setDbState('failed')
     })
     return () => { cancelled = true }
@@ -105,7 +107,10 @@ function App() {
     return (
       <main role="alert" className="mx-auto max-w-xl space-y-4 p-8">
         <h1 className="text-xl font-semibold">Could not open your saved session</h1>
-        <p>The calculator stopped without resetting local storage. Close other tabs running the calculator and try again. Keep this site’s browser data to preserve your imports.</p>
+        <p>The calculator stopped without resetting local storage ({storageError}). Keep this site’s browser data to preserve your imports.</p>
+        <p>{storageError === 'VersionError'
+          ? 'Your saved session needs a newer version of the calculator. Open the latest version to continue.'
+          : 'Close other calculator tabs and try again. If the problem persists, you can import your original files in another browser profile.'}</p>
         <button className="rounded bg-brand-700 px-4 py-2 text-white" onClick={() => window.location.reload()}>Try again</button>
       </main>
     )

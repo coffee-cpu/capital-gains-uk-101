@@ -178,6 +178,7 @@ for (const failure of ['upgrade', 'settings read']) {
     }, failure)
     await page.goto('/')
     await expect(page.getByRole('alert')).toContainText('Could not open your saved session')
+    await expect(page.getByRole('alert')).toContainText(failure === 'upgrade' ? 'QuotaExceededError' : 'UnknownError')
     await expect(page.locator('input[type="file"]')).toHaveCount(0)
     const saved = await page.evaluate(() => new Promise((resolve, reject) => {
       const request = indexedDB.open('cgt-visualizer')
