@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 // E2E_PORT runs the suite against its own dev server, e.g. from a second
 // checkout while another dev server holds the default port
 const PORT = Number(process.env.E2E_PORT ?? 3000)
+const preview = process.env.E2E_PREVIEW === '1'
 const BASE_URL = `http://localhost:${PORT}`
 
 export default defineConfig({
@@ -26,8 +27,8 @@ export default defineConfig({
   ],
 
   webServer: {
-    command: `npm run dev -- --port ${PORT} --strictPort`,
+    command: `npm run ${preview ? 'preview' : 'dev'} -- --port ${PORT} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !preview && !process.env.CI,
   },
 })

@@ -113,31 +113,17 @@ test.describe('30-Day Rule - Multiple Same-Day Disposals', () => {
     // Select tax year 2024/25
     const taxYearSelect = page.locator('#tax-year-select')
     await taxYearSelect.selectOption('2024/25')
-    await page.waitForTimeout(500)
 
-    // Click to expand disposals
     await page.getByRole('button', { name: /Disposals/ }).click()
-    await page.waitForTimeout(300)
+    const sales = page.getByRole('button').filter({ hasText: 'INTC' }).filter({ hasText: '2024-08-01' })
+    const matched = (rule: string) => page.getByText(rule, { exact: true }).locator('..')
 
-    // The disposal records should show correct matching:
-    // First disposal: 100 shares matched via 30-day rule
-    // Second disposal: 20 shares via 30-day, 30 from pool
+    await sales.filter({ hasText: '100.00 shares' }).click()
+    await expect(matched('30-Day Rule')).toContainText('100.00 shares')
 
-    // Look for disposal records section
-    const disposalRecords = page.locator('[data-testid="disposal-records"]').or(
-      page.getByRole('heading', { name: /Disposal Records/i }).locator('..')
-    )
-
-    // If disposal records are visible, verify the matching
-    const isVisible = await disposalRecords.isVisible().catch(() => false)
-    if (isVisible) {
-      // First SELL should show 100 shares matched
-      const firstDisposal = page.locator('text=/100.*shares.*30-Day/i').or(
-        page.locator('text=/30-Day.*100/i')
-      )
-      // The key verification is that we don't see 150+ shares matched via 30-day
-      // (which would indicate double-matching)
-    }
+    await sales.filter({ hasText: '50.00 shares' }).click()
+    await expect(matched('30-Day Rule')).toContainText('20.00 shares')
+    await expect(matched('Section 104 Pool')).toContainText('30.00 shares')
   })
 
   test('should preserve remaining pool shares correctly', async ({ page }) => {

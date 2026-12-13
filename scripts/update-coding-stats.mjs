@@ -4,8 +4,8 @@
  * from the repository's GitHub commit history.
  *
  * Run at build time, not in the browser: the app makes no requests to GitHub
- * (its Content-Security-Policy would block them). The deploy workflow runs
- * this before `npm run build`, so each deploy shows current numbers. If
+ * (its Content-Security-Policy would block them). CI runs this on
+ * main before `npm run build`, so each deploy shows current numbers. If
  * GitHub can't be reached, the committed file is kept and the build goes on.
  *
  * Usage: node scripts/update-coding-stats.mjs   (GITHUB_TOKEN optional, raises the rate limit)
