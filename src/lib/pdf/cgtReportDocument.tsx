@@ -1,32 +1,24 @@
-import type { TaxYearSummary, DisposalRecord, Section104Pool, MatchingResult, DataNotices } from '../../types/cgt'
+import type { TaxYearSummary, DisposalRecord, Section104Pool, DataNotices } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { renderAllFeaturePDFSections } from '../cgt/taxYearFeatures/pdfRenderers'
 import { formatGbp } from '../../utils/currency'
 import { getSa100ForeignDividendsLimit } from '../cgt/reporting'
+import { createStyles, TEXT, LOSS, type ReportSection } from './reportStyles'
+import { quantityWithUnit, renderDisposalDetails } from './disposalDetails'
+import { renderTransactionAppendix } from './transactionAppendix'
 import { REPORT_FONTS } from './fonts'
-import {
-  getEffectivePrice,
-  getEffectiveQuantity,
-  getUnitLabel,
-  isFullyUnmatched,
-  QUANTITY_EPSILON,
-} from '../cgt/utils'
 import {
   dividendLines,
   findReportDataIssues,
   importWarnings,
   fxSourcesUsed,
-  hasMissingFx,
   poolBalancesAt,
   sa108Rows,
 } from './reportData'
 import {
   type TransactionHistoryScope,
-  transactionHistoryRows,
   formatReportDate,
   formatQuantity,
-  formatTransactionType,
-  transactionTableCells,
 } from './transactionHistory'
 
 /**
@@ -37,7 +29,6 @@ import {
  * app can keep lazy-loading it while the CLI bundles it.
  */
 type PdfLibrary = typeof import('@react-pdf/renderer')
-type PdfStyles = ReturnType<typeof createStyles>
 
 /**
  * The SA100 box 6 alternative for small foreign dividends, as a sentence
@@ -53,201 +44,6 @@ function foreignDividendsBoxSixNote(taxYear: string): string {
 
 export type ReactPdfLibrary = Pick<PdfLibrary, 'Document' | 'Page' | 'Text' | 'View' | 'StyleSheet'>
 
-// Create styles factory (will be called after loading the library)
-function createStyles(StyleSheet: PdfLibrary['StyleSheet']) {
-  return StyleSheet.create({
-  page: {
-    padding: 40,
-    paddingBottom: 70,
-    fontSize: 10,
-    fontFamily: REPORT_FONTS.mono,
-  },
-  title: {
-    fontSize: 16,
-    marginBottom: 10,
-    fontFamily: REPORT_FONTS.monoBold,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  subtitle: {
-    fontSize: 11,
-    marginBottom: 8,
-    marginTop: 16,
-    fontFamily: REPORT_FONTS.monoBold,
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-    paddingBottom: 4,
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#111827',
-  },
-  section: {
-    marginBottom: 12,
-  },
-  table: {
-    width: '100%',
-    marginBottom: 12,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
-    paddingVertical: 4,
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    borderBottomWidth: 2,
-    borderBottomColor: '#374151',
-    paddingVertical: 6,
-    marginBottom: 4,
-    backgroundColor: '#f3f4f6',
-  },
-  tableHeaderCell: {
-    fontFamily: REPORT_FONTS.monoBold,
-    fontSize: 9,
-  },
-  tableCell: {
-    fontSize: 8,
-  },
-  // The transaction history's narrow columns need the narrower font: a long
-  // ticker or a seven-figure amount in monospace runs into the next column
-  historyRow: {
-    fontFamily: REPORT_FONTS.text,
-  },
-  originalAmount: {
-    fontSize: 7,
-    color: '#6b7280',
-    textAlign: 'right',
-  },
-  summaryBox: {
-    backgroundColor: '#f9fafb',
-    padding: 12,
-    borderRadius: 4,
-    marginBottom: 12,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  summaryLabel: {
-    fontSize: 10,
-  },
-  summaryValue: {
-    fontSize: 10,
-    fontFamily: REPORT_FONTS.monoBold,
-  },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: 2,
-    borderTopColor: '#374151',
-  },
-  totalLabel: {
-    fontSize: 12,
-    fontFamily: REPORT_FONTS.monoBold,
-  },
-  totalValue: {
-    fontSize: 12,
-    fontFamily: REPORT_FONTS.monoBold,
-  },
-  note: {
-    fontFamily: REPORT_FONTS.text, // explanatory text stays proportional
-    fontSize: 7,
-    color: '#6b7280',
-    marginTop: 4,
-  },
-  disclaimer: {
-    fontFamily: REPORT_FONTS.text, // explanatory text stays proportional
-    fontSize: 7,
-    color: '#6b7280',
-    marginTop: 20,
-    padding: 10,
-    backgroundColor: '#f9fafb',
-    borderRadius: 4,
-  },
-  footer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingVertical: 10,
-    paddingHorizontal: 40,
-    backgroundColor: '#0f766e',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  footerText: {
-    fontSize: 8,
-    color: '#ffffff',
-    lineHeight: 1.4,
-  },
-  pageNumber: {
-    position: 'absolute',
-    bottom: 11,
-    right: 40,
-    fontSize: 8,
-    color: '#ffffff',
-    textAlign: 'right',
-  },
-  footerBold: {
-    fontFamily: REPORT_FONTS.monoBold,
-  },
-  gainGroup: {
-    fontSize: 7,
-    padding: 2,
-    borderRadius: 2,
-    marginRight: 4,
-  },
-  sameDayGroup: {
-    backgroundColor: '#dbeafe',
-    color: '#1e40af',
-  },
-  thirtyDayGroup: {
-    backgroundColor: '#fed7aa',
-    color: '#c2410c',
-  },
-  section104Group: {
-    backgroundColor: '#d1fae5',
-    color: '#065f46',
-  },
-  shortSellGroup: {
-    backgroundColor: '#fce7f3',
-    color: '#9d174d',
-  },
-  warningBox: {
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-    borderRadius: 4,
-    padding: 10,
-    marginBottom: 12,
-  },
-  warningTitle: {
-    fontSize: 10,
-    fontFamily: REPORT_FONTS.monoBold,
-    color: '#991b1b',
-    marginBottom: 4,
-  },
-  warningText: {
-    fontFamily: REPORT_FONTS.text, // explanatory text stays proportional
-    fontSize: 8,
-    color: '#991b1b',
-    marginBottom: 3,
-  },
-  disposalCard: {
-    marginBottom: 8,
-    padding: 8,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 4,
-  },
-  })
-}
-
 export interface PDFDocumentProps {
   taxYearSummary: TaxYearSummary
   disposals: DisposalRecord[]
@@ -261,60 +57,8 @@ export interface PDFDocumentProps {
   generatedBy?: string
 }
 
-/** A quantity with its unit, singular for exactly one: "1 contract", "1,200 shares" */
-function quantityWithUnit(value: number, tx: { underlying_symbol?: string | null }): string {
-  const formatted = formatQuantity(value)
-  return `${formatted} ${getUnitLabel(tx, formatted !== '1')}`
-}
-
-/**
- * One line per acquisition date for a same-day or 30-day match. HMRC treats
- * shares of the same company bought on the same day as one acquisition
- * (TCGA92/S105(1)(b)), so a day bought in several lots shows its total, with
- * the lots after it so each can still be checked against the broker:
- * "10/06/2024: 25 shares at £100.00 (cost: £2,500.00), bought in 4 lots: 10, 4, 4, 7".
- * Lots at different prices are listed with their price per unit, and the
- * day's figure is called an average so it isn't read as a price paid.
- */
-export function acquisitionLinesByDay(
-  acquisitions: MatchingResult['acquisitions'],
-  disposal: { underlying_symbol?: string | null }
-): string[] {
-  const days = new Map<string, MatchingResult['acquisitions']>()
-  for (const acq of acquisitions) {
-    if (acq.quantityMatched <= QUANTITY_EPSILON) continue
-    const lots = days.get(acq.transaction.date) ?? []
-    lots.push(acq)
-    days.set(acq.transaction.date, lots)
-  }
-  const perUnit = (cost: number, quantity: number) => formatGbp(cost / quantity)
-  return [...days].map(([date, lots]) => {
-    const quantity = lots.reduce((total, lot) => total + lot.quantityMatched, 0)
-    const cost = lots.reduce((total, lot) => total + lot.costBasisGbp, 0)
-    const samePrice = lots.every(lot => perUnit(lot.costBasisGbp, lot.quantityMatched) === perUnit(lots[0].costBasisGbp, lots[0].quantityMatched))
-    const line = `${formatReportDate(date)}: ${quantityWithUnit(quantity, disposal)} at ` +
-      `${samePrice ? '' : 'an average of '}${perUnit(cost, quantity)} (cost: ${formatGbp(cost)})`
-    if (lots.length === 1) return line
-    const lotList = lots
-      .map(lot => formatQuantity(lot.quantityMatched) + (samePrice ? '' : ` at ${perUnit(lot.costBasisGbp, lot.quantityMatched)}`))
-      .join(', ')
-    return `${line}, bought in ${lots.length} lots: ${lotList}`
-  })
-}
-
-/**
- * Amounts are black; only losses are red, and they are also in brackets, so the
- * report reads the same printed in black and white
- */
-const TEXT = '#111827'
-const LOSS = '#dc2626'
-
-/** Cards with more matching lines than this may split across pages rather than overflow one */
-const MAX_UNBROKEN_CARD_LINES = 40
-
 /** Dividend boxes with more holdings than this may split across pages rather than overflow one */
 const MAX_UNBROKEN_DIVIDEND_LINES = 30
-
 
 export const REPORT_DISCLAIMER =
   'This report is an estimate produced by Capital Gains Tax Visualiser from the transactions you imported, ' +
@@ -328,19 +72,12 @@ function createCGTReportDocument(
   Page: PdfLibrary['Page'],
   Text: PdfLibrary['Text'],
   View: PdfLibrary['View'],
-  styles: PdfStyles
+  styles: ReportSection['styles']
 ) {
   return ({ taxYearSummary, disposals, transactions, transactionHistory = 'none', section104Pools, dataNotices, generatedBy }: PDFDocumentProps) => {
+    const section = { Text, View, styles }
     const formatCurrency = formatGbp
     const formatDate = formatReportDate
-
-    const historyRows = transactionHistoryRows(transactions, taxYearSummary, transactionHistory, disposals)
-    const laterMatchedRows = historyRows.filter(tx => tx.date > taxYearSummary.endDate).length
-    const hasForeignRows = historyRows.some(tx => transactionTableCells(tx)?.original != null)
-    // Column widths; an FX rate column is added when any row is in another currency
-    const columns = hasForeignRows
-      ? { date: '10%', type: '18%', symbol: '14%', quantity: '9%', price: '13%', value: '14%', fee: '11%', fxRate: '11%' }
-      : { date: '11%', type: '23%', symbol: '20%', quantity: '11%', price: '12%', value: '12%', fee: '11%', fxRate: '0%' }
 
     const issues = findReportDataIssues(taxYearSummary, disposals, transactions, section104Pools)
     const hasIssues = issues.missingFx.length > 0 || issues.incompleteDisposals.length > 0
@@ -538,127 +275,7 @@ function createCGTReportDocument(
             formatCurrency,
           })}
 
-          {/* Disposal Records */}
-          {disposals.length > 0 && (
-            <>
-              {/* Cards don't break across pages, so keep the heading with the first one */}
-              <Text style={styles.subtitle} minPresenceAhead={120}>Disposal Details</Text>
-              {disposals.map((disposal) => {
-                const isGain = disposal.gainOrLossGbp >= 0
-                const tx = disposal.disposal
-                const unitSingular = getUnitLabel(tx, false)
-                const quantity = getEffectiveQuantity(tx)
-                const rawQuantity = Math.abs(tx.quantity ?? 0)
-                const isSplitAdjusted =
-                  tx.split_adjusted_quantity != null && Math.abs(tx.split_adjusted_quantity - rawQuantity) > QUANTITY_EPSILON
-                const unmatched = disposal.unmatchedQuantity ?? 0
-                const fee = tx.fee_gbp ?? 0
-                const salePrice = tx.underlying_symbol != null
-                  ? `Sale price: ${formatCurrency(getEffectivePrice(tx))} per underlying share` +
-                    (tx.contract_size ? ` (${formatQuantity(tx.contract_size)} shares per contract)` : '')
-                  : `Sale price: ${formatCurrency(getEffectivePrice(tx))} per ${unitSingular}`
-                const acquisitionLines = disposal.matchings.reduce((n, m) => n + 1 + m.acquisitions.length, 0)
-                return (
-                  <View key={disposal.id} style={styles.disposalCard} wrap={acquisitionLines > MAX_UNBROKEN_CARD_LINES}>
-                    {/* Header: Symbol, Date, Quantity, Gain/Loss */}
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: '#e5e7eb' }}>
-                      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                        <Text style={{ fontSize: 11, fontFamily: REPORT_FONTS.monoBold }}>{tx.symbol}</Text>
-                        <Text style={{ fontSize: 9, color: '#6b7280' }}>{formatDate(tx.date)}</Text>
-                        <Text style={{ fontSize: 9, color: '#6b7280' }}>
-                          {quantityWithUnit(quantity, tx) +
-                            (isSplitAdjusted ? ` (${formatQuantity(rawQuantity)} before split adjustment)` : '')}
-                        </Text>
-                      </View>
-                      <Text style={{ fontSize: 11, fontFamily: REPORT_FONTS.monoBold, color: isGain ? TEXT : LOSS }}>
-                        {formatCurrency(disposal.gainOrLossGbp)}
-                      </Text>
-                    </View>
-
-                    {hasMissingFx(disposal) && (
-                      <View style={{ backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 3, padding: 6, marginBottom: 5 }}>
-                        <Text style={{ fontSize: 7, color: '#991b1b' }}>
-                          No GBP exchange rate for this sale or an acquisition matched against it. Those values are counted as £0, so this gain or loss is wrong.
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Calculation, on one line */}
-                    <Text style={{ fontSize: 8, marginBottom: 1 }}>
-                      {'Proceeds '}
-                      <Text style={{ fontFamily: REPORT_FONTS.monoBold }}>{formatCurrency(disposal.proceedsGbp)}</Text>
-                      {' \u2013 allowable costs '}
-                      <Text style={{ fontFamily: REPORT_FONTS.monoBold }}>{formatCurrency(disposal.allowableCostsGbp)}</Text>
-                      {` = ${isGain ? 'gain' : 'loss'} `}
-                      <Text style={{ fontFamily: REPORT_FONTS.monoBold, color: isGain ? TEXT : LOSS }}>{formatCurrency(disposal.gainOrLossGbp)}</Text>
-                    </Text>
-                    <Text style={{ fontSize: 7, color: '#6b7280', marginBottom: 5 }}>
-                      {salePrice + (fee > 0 ? ` (fees: ${formatCurrency(fee)})` : '')}
-                    </Text>
-
-                    {/* Matched Acquisitions */}
-                    <View>
-                      {isFullyUnmatched(disposal) ? (
-                        <View style={{ backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 3, padding: 6 }}>
-                          <Text style={{ fontSize: 8, color: '#991b1b', fontFamily: REPORT_FONTS.monoBold, marginBottom: 2 }}>No Matching Acquisitions</Text>
-                          <Text style={{ fontSize: 7, color: '#991b1b' }}>
-                            {`${quantityWithUnit(unmatched, tx)} could not be matched to any acquisition records. ` +
-                              'Their proceeds, costs and gain are not included in this report: work them out from your own purchase records.'}
-                          </Text>
-                        </View>
-                      ) : (
-                        <>
-                          {disposal.matchings
-                            .filter(matching => matching.quantityMatched > QUANTITY_EPSILON)
-                            .map((matching, mIdx) => (
-                              <View key={mIdx} style={{ backgroundColor: '#f9fafb', borderRadius: 3, paddingVertical: 4, paddingHorizontal: 6, marginTop: mIdx > 0 ? 3 : 0 }}>
-                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                                <View style={[
-                                    styles.gainGroup,
-                                    matching.rule === 'SAME_DAY' ? styles.sameDayGroup :
-                                    matching.rule === '30_DAY' ? styles.thirtyDayGroup :
-                                    matching.rule === 'SHORT_SELL' ? styles.shortSellGroup :
-                                    styles.section104Group
-                                  ]}>
-                                    <Text style={{ fontSize: 7 }}>
-                                      {matching.rule === 'SAME_DAY' ? 'Same Day' :
-                                       matching.rule === '30_DAY' ? '30-Day Rule' :
-                                       matching.rule === 'SHORT_SELL' ? 'Short Sell' :
-                                       'Section 104 Pool'}
-                                    </Text>
-                                  </View>
-                                  <Text style={{ fontSize: 8, fontFamily: REPORT_FONTS.monoBold }}>
-                                    {quantityWithUnit(matching.quantityMatched, tx)}
-                                  </Text>
-                                </View>
-                                {(matching.rule === 'SECTION_104'
-                                  ? matching.acquisitions
-                                      .filter(acq => acq.quantityMatched > QUANTITY_EPSILON)
-                                      .map(acq => `Pool average cost: ${formatCurrency(acq.costBasisGbp / acq.quantityMatched)} per ${unitSingular} (total: ${formatCurrency(acq.costBasisGbp)})`)
-                                  : acquisitionLinesByDay(matching.acquisitions, tx)
-                                ).map((line, lineIdx) => (
-                                  <Text key={lineIdx} style={{ fontSize: 7, color: '#4b5563' }}>{line}</Text>
-                                ))}
-                              </View>
-                            ))}
-                          {disposal.isIncomplete && unmatched > 0 && (
-                            <View style={{ backgroundColor: '#fefce8', borderWidth: 1, borderColor: '#fde047', borderRadius: 3, padding: 6, marginTop: 3 }}>
-                              <Text style={{ fontSize: 7, color: '#854d0e' }}>
-                                <Text style={{ fontFamily: REPORT_FONTS.monoBold }}>Partially matched: </Text>
-                                {`${formatQuantity(unmatched)} of ${quantityWithUnit(quantity, tx)} could not be matched. ` +
-                                  `The proceeds, costs and gain shown cover only the ${quantityWithUnit(quantity - unmatched, tx)} that were matched; ` +
-                                  'the rest are not included in this report.'}
-                              </Text>
-                            </View>
-                          )}
-                        </>
-                      )}
-                    </View>
-                  </View>
-                )
-              })}
-            </>
-          )}
+          {renderDisposalDetails(section, disposals)}
 
           {/* Section 104 holdings at the year end */}
           {poolBalances.length > 0 && (
@@ -689,74 +306,7 @@ function createCGTReportDocument(
             </View>
           )}
 
-          {/* Transaction history appendix (optional) */}
-          {historyRows.length > 0 && (
-            <>
-              <Text style={styles.subtitle} break>
-                {transactionHistory === 'tax-year'
-                  ? `Transaction History (${formatDate(taxYearSummary.startDate)} to ${formatDate(taxYearSummary.endDate)})`
-                  : `Transaction History (all imported transactions to ${formatDate(taxYearSummary.endDate)})`}
-              </Text>
-              <View style={styles.table}>
-                {/* Table Header */}
-                <View style={styles.tableHeader}>
-                  <Text style={[styles.tableHeaderCell, { width: columns.date }]}>Date</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.type }]}>Type</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.symbol }]}>Symbol</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.quantity, textAlign: 'right' }]}>Qty</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.price, textAlign: 'right' }]}>Price</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.value, textAlign: 'right' }]}>Value</Text>
-                  <Text style={[styles.tableHeaderCell, { width: columns.fee, textAlign: 'right' }]}>Fee</Text>
-                  {hasForeignRows && (
-                    <Text style={[styles.tableHeaderCell, { width: columns.fxRate, textAlign: 'right' }]}>FX rate</Text>
-                  )}
-                </View>
-                {/* Table Rows */}
-                {historyRows.map(tx => {
-                  const cells = transactionTableCells(tx)!
-                  // A GBP figure, with the broker's own amount under it for a row in another currency
-                  const amount = (width: string, gbp: string, original: string | undefined) => (
-                    <View style={{ width }}>
-                      <Text style={[styles.tableCell, { textAlign: 'right' }]}>{gbp}</Text>
-                      {original != null && original !== '-' && (
-                        <Text style={[styles.tableCell, styles.originalAmount]}>{original}</Text>
-                      )}
-                    </View>
-                  )
-                  return (
-                    <View key={tx.id} style={[styles.tableRow, styles.historyRow]} wrap={false}>
-                      <Text style={[styles.tableCell, { width: columns.date }]}>{formatDate(tx.date)}</Text>
-                      <Text style={[styles.tableCell, { width: columns.type }]}>{formatTransactionType(tx.type)}</Text>
-                      <Text style={[styles.tableCell, { width: columns.symbol }]}>{cells.symbol}</Text>
-                      <Text style={[styles.tableCell, { width: columns.quantity, textAlign: 'right' }]}>{cells.quantity}</Text>
-                      {amount(columns.price, cells.price, cells.original?.price)}
-                      {amount(columns.value, cells.value, cells.original?.value)}
-                      {amount(columns.fee, cells.fee, cells.original?.fee)}
-                      {hasForeignRows && (
-                        <Text style={[styles.tableCell, { width: columns.fxRate, textAlign: 'right' }]}>
-                          {cells.fxRate ?? '-'}
-                        </Text>
-                      )}
-                    </View>
-                  )
-                })}
-              </View>
-              {hasForeignRows && (
-                <Text style={styles.note}>
-                  {'Amounts are in GBP. For a transaction in another currency, the amount from your broker\'s ' +
-                    'statement is shown under each GBP figure, and the FX rate is the number of units of that ' +
-                    'currency per £1 used to convert it.'}
-                </Text>
-              )}
-              {laterMatchedRows > 0 && (
-                <Text style={styles.note}>
-                  {`The last ${laterMatchedRows === 1 ? 'row is a purchase' : `${laterMatchedRows} rows are purchases`} ` +
-                    `after ${formatDate(taxYearSummary.endDate)} that disposals in this tax year were matched to ` +
-                    `(30-day rule or a short sale's covering purchase), so ${laterMatchedRows === 1 ? 'it sets' : 'they set'} their cost.`}
-                </Text>
-              )}
-            </>
-          )}
+          {renderTransactionAppendix(section, { transactions, disposals, taxYearSummary, transactionHistory })}
 
           {/* Disclaimer */}
           <View style={styles.disclaimer} wrap={false}>
