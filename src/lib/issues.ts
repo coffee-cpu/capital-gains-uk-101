@@ -1,6 +1,5 @@
 import type { CGTCalculationResult, DataNotices, DisposalRecord } from '../types/cgt'
 import type { EnrichedTransaction } from '../types/transaction'
-import type { SkippedRow } from '../types/brokerDefinition'
 import { BrokerType } from '../types/broker'
 import { describeSkippedRows } from './import'
 import { groupBy } from './cgt/utils'
@@ -61,10 +60,6 @@ export interface DataIssueInput {
   disposals: DisposalRecord[]
   dataNotices?: DataNotices
   metadata?: CGTCalculationResult['metadata']
-  /** File names by file ID, to name files in notices (falls back to the ID) */
-  fileNames?: ReadonlyMap<string, string>
-  /** Rows each input file's parser left out (not kept after import, so only the CLI has them) */
-  skippedRows?: { file: string; rows: SkippedRow[] }[]
 }
 
 /** Why fetched split data was rejected, in plain words */
@@ -89,7 +84,8 @@ const ADD_SPLIT_ROW_CLI = 'add a STOCK_SPLIT row with the ratio (e.g. 10:1) in a
  * notices. Kinds with nothing to report are left out.
  */
 export function findDataIssues(input: DataIssueInput): DataIssue[] {
-  const { transactions, disposals, dataNotices: notices, metadata, fileNames = new Map(), skippedRows = [] } = input
+  const { transactions, disposals, dataNotices: notices, metadata } = input
+  const files = notices?.importedFiles ?? []
   const issues: DataIssue[] = []
 
   const fxFailures = transactions.filter(tx => tx.fx_error)
@@ -145,9 +141,9 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     })
   }
 
-  const skippedFiles = skippedRows.filter(f => f.rows.length > 0)
+  const skippedFiles = files.filter(f => f.skippedRows?.length)
   if (skippedFiles.length > 0) {
-    const rows = skippedFiles.flatMap(f => f.rows)
+    const rows = skippedFiles.flatMap(f => f.skippedRows ?? [])
     const exempt = rows.every(row => row.exempt)
     const one = rows.length === 1
     issues.push({
@@ -156,14 +152,14 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       severity: 'warning',
       title: 'Rows Left Out',
       description: `${rows.length} row${s(rows.length)} could not be read and ${one ? 'was' : 'were'} left out: ` +
-        skippedFiles.map(f => `"${f.file}" (${describeSkippedRows(f.rows, 5)})`).join('; ') + '. ' +
+        skippedFiles.map(f => `"${f.filename}" (${describeSkippedRows(f.skippedRows ?? [], 5)})`).join('; ') + '. ' +
         (exempt
           ? `${one ? 'It is' : 'They are'} exempt from Capital Gains Tax, so the totals are unaffected.`
           : `The totals will be wrong until ${one ? 'it is' : 'they are'} fixed.`),
       count: rows.length,
       ...(!exempt && {
         remedy: {
-          web: `Fix the ${one ? 'row' : 'rows'} and import the ${skippedFiles.length === 1 ? 'file' : 'files'} again.`,
+          web: 'Correct the source files. Start a new session and import all your files again to avoid counting trades twice.',
           cli: `Fix ${one ? 'it' : 'them'} and run again.`,
         },
       }),
@@ -208,7 +204,7 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
           }
         : splitDataUnavailableYears.length > 0
           ? {
-              web: `Community split data couldn't be downloaded, so it may still have this split: reload the page to try again. If the warning stays, ${ADD_SPLIT_ROW_WEB}`,
+              web: `See "Stock Split Data Unavailable" below. If the ratio is still missing after retrying, ${ADD_SPLIT_ROW_WEB}`,
               cli: `Community split data couldn't be downloaded (see SPLIT_DATA_UNAVAILABLE), so it may still have this split: run again online, or ${ADD_SPLIT_ROW_CLI}`,
             }
           : {
@@ -370,6 +366,7 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
 
   const overlappingRows = notices?.overlappingRows ?? []
   if (overlappingRows.length > 0) {
+    const fileNames = new Map(files.map(f => [f.fileId, f.filename]))
     // Brokers often reuse a default export name, so add the file ID when two files share a name
     const fileName = (fileId: string) => {
       const name = fileNames.get(fileId)

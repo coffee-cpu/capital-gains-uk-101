@@ -134,10 +134,13 @@ describe('findDataIssues', () => {
     const issueFor = (exempt: boolean) => findDataIssues({
       transactions: [],
       disposals: [],
-      skippedRows: [
-        { file: 'a.csv', rows: [{ row: 3, reason: 'bad date', exempt }] },
-        { file: 'b.csv', rows: [] },
-      ],
+      dataNotices: {
+        ...NO_NOTICES,
+        importedFiles: [
+          { fileId: 'a', filename: 'a.csv', skippedRows: [{ row: 3, reason: 'bad date', exempt }] },
+          { fileId: 'b', filename: 'b.csv' },
+        ],
+      },
     })[0]
 
     expect(issueFor(false).code).toBe('SKIPPED_ROWS')

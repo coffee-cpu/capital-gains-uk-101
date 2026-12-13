@@ -34,6 +34,7 @@ export async function renderPdfReport(
       transactions: result.transactions,
       transactionHistory: includeTransactions ? 'all' : 'none',
       section104Pools: result.section104Pools,
+      dataNotices: result.dataNotices,
       generatedBy: `${CLI_NAME} ${CLI_VERSION}`,
     }
   )

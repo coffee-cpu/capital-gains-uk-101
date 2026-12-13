@@ -18,6 +18,9 @@ export async function processTransactionsFromDB(
   fxSource: FXSource = DEFAULT_FX_SOURCE,
   autoSplitsEnabled: boolean = true
 ): Promise<CGTCalculationResult | null> {
-  const rawTransactions = await db.transactions.toArray()
-  return runPipeline(rawTransactions, { fxSource, autoSplits: autoSplitsEnabled })
+  // Read the rows and their import warnings from the same snapshot.
+  const [rawTransactions, importedFiles] = await db.transaction('r', db.transactions, db.imported_files, () =>
+    Promise.all([db.transactions.toArray(), db.imported_files.toArray()])
+  )
+  return runPipeline(rawTransactions, { fxSource, autoSplits: autoSplitsEnabled, importedFiles })
 }

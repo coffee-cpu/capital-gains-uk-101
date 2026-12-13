@@ -9,10 +9,11 @@ import { getAutoSplitsForTransactions, hasUsableRatio, HOLDING_TYPES } from './s
 import { SplitDataSource, JsDelivrSplitSource } from './splits/splitDataSource'
 import { withinSplitWindow } from './splits/splitWindow'
 import { FXSource, DEFAULT_FX_SOURCE } from '../types/fxSource'
-import { CGTCalculationResult } from '../types/cgt'
+import { CGTCalculationResult, ImportDetails } from '../types/cgt'
 import { GenericTransaction } from '../types/transaction'
 
 export interface PipelineOptions {
+  importedFiles?: ImportDetails[]
   /** As-of date for inferred IB option expiries (YYYY-MM-DD, defaults to today in UTC) */
   referenceDate?: string
   /** The FX source to use for currency conversion */
@@ -86,6 +87,7 @@ export async function runPipeline(
     .filter(r => mayBeMissedSplit(r, deduplicated))
     .map(({ symbol, date, reason }) => ({ symbol, date, reason }))
   result.dataNotices = {
+    importedFiles: options.importedFiles,
     overlappingRows,
     importOverlaps,
     splitConflicts: findSplitConflicts(withAutoSplits),

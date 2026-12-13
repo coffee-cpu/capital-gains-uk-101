@@ -146,6 +146,23 @@ function render(disposals: DisposalRecord[], transactions: EnrichedTransaction[]
 }
 
 describe('CGT report document', () => {
+  it('summarises import gaps without printing local paths or counting exempt rows', () => {
+    const lines = textLines(buildCGTReportDocument(fakeLibrary, {
+      taxYearSummary: summary([]), disposals: [], transactions: [tx({ type: 'UNKNOWN' })],
+      dataNotices: {
+        overlappingRows: [], splitConflicts: [], splitDataUnavailableYears: [2023],
+        importedFiles: [{ fileId: 'a', filename: '/private/trades.csv', skippedRows: [
+          { reason: 'bad date' }, { reason: 'gilt', exempt: true },
+        ] }],
+      },
+    })).join('\n')
+    expect(lines).toContain('Skipped 1 input row.')
+    expect(lines).toContain('Excluded 1 transaction with an unrecognised type')
+    expect(lines).toContain('Stock split data was unavailable for 2023')
+    expect(lines).not.toContain('trades.csv')
+    expect(lines).not.toContain('bad date')
+  })
+
   it('always ends with the disclaimer', () => {
     expect(render([])).toContain(REPORT_DISCLAIMER)
   })

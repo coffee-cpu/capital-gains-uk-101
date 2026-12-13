@@ -1,5 +1,5 @@
 import { holdingKey } from '../assetIdentity'
-import type { DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
+import type { DataNotices, DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { isAcquisition, isDisposal, QUANTITY_EPSILON } from '../cgt/utils'
 import { withheldAmountGbp } from '../cgt/withholding'
@@ -12,6 +12,23 @@ import { combineFxAttributions } from '../fx/attribution'
  */
 
 const INCOME_TYPES = new Set<string>(['DIVIDEND', 'INTEREST', 'TAX_ON_DIVIDEND', 'TAX_ON_INTEREST'])
+
+/**
+ * A skipped row may lack a date or affect a later pool. Flag the import as a
+ * whole without putting filenames, paths or raw parser errors in a shared PDF.
+ */
+export function importWarnings(transactions: EnrichedTransaction[], notices?: DataNotices): string[] {
+  const warnings: string[] = []
+  const skipped = (notices?.importedFiles ?? []).reduce(
+    (count, file) => count + (file.skippedRows?.filter(row => !row.exempt).length ?? 0), 0
+  )
+  if (skipped) warnings.push(`Skipped ${skipped} input row${skipped === 1 ? '' : 's'}. Check the import warnings and correct the source files.`)
+  const unknown = transactions.filter(tx => tx.type === 'UNKNOWN').length
+  if (unknown) warnings.push(`Excluded ${unknown} transaction${unknown === 1 ? '' : 's'} with an unrecognised type. Check for missing trades.`)
+  const years = notices?.splitDataUnavailableYears
+  if (years?.length) warnings.push(`Stock split data was unavailable for ${years.join(', ')}. Check for splits missing from your files.`)
+  return warnings
+}
 
 export interface ReportDataIssues {
   /** Transactions with no GBP exchange rate that feed this year's figures, by currency */

@@ -1,4 +1,4 @@
-import type { TaxYearSummary, DisposalRecord, Section104Pool, MatchingResult } from '../../types/cgt'
+import type { TaxYearSummary, DisposalRecord, Section104Pool, MatchingResult, DataNotices } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { renderAllFeaturePDFSections } from '../cgt/taxYearFeatures/pdfRenderers'
 import { formatGbp } from '../../utils/currency'
@@ -14,6 +14,7 @@ import {
 import {
   dividendLines,
   findReportDataIssues,
+  importWarnings,
   fxSourcesUsed,
   hasMissingFx,
   poolBalancesAt,
@@ -251,6 +252,7 @@ export interface PDFDocumentProps {
   taxYearSummary: TaxYearSummary
   disposals: DisposalRecord[]
   transactions: EnrichedTransaction[]
+  dataNotices?: DataNotices
   /** Which transactions to list in the transaction history appendix (default: none) */
   transactionHistory?: TransactionHistoryScope
   /** Section 104 pools from the CGT result, for the year-end holdings table */
@@ -328,7 +330,7 @@ function createCGTReportDocument(
   View: PdfLibrary['View'],
   styles: PdfStyles
 ) {
-  return ({ taxYearSummary, disposals, transactions, transactionHistory = 'none', section104Pools, generatedBy }: PDFDocumentProps) => {
+  return ({ taxYearSummary, disposals, transactions, transactionHistory = 'none', section104Pools, dataNotices, generatedBy }: PDFDocumentProps) => {
     const formatCurrency = formatGbp
     const formatDate = formatReportDate
 
@@ -343,6 +345,7 @@ function createCGTReportDocument(
     const issues = findReportDataIssues(taxYearSummary, disposals, transactions)
     const hasIssues = issues.missingFx.length > 0 || issues.incompleteDisposals.length > 0
     const fxSources = fxSourcesUsed(taxYearSummary, disposals, transactions)
+    const warnings = importWarnings(transactions, dataNotices)
     const sa108 = sa108Rows(taxYearSummary.taxYear, disposals)
     // Same-day sales of one asset were combined into one disposal: the SA108
     // count is then lower than the number of sales listed under Disposal Details
@@ -364,6 +367,13 @@ function createCGTReportDocument(
               ? `Exchange rates: ${fxSources.join(', ')}`
               : 'Exchange rates: none needed (all amounts are in GBP)'}
           </Text>
+
+          {warnings.length > 0 && (
+            <View style={styles.warningBox} wrap={false}>
+              <Text style={styles.warningTitle}>Check your imports across all tax years</Text>
+              {warnings.map(warning => <Text key={warning} style={styles.warningText}>• {warning}</Text>)}
+            </View>
+          )}
 
           {/* Data problems that make the figures below wrong or incomplete */}
           {hasIssues && (

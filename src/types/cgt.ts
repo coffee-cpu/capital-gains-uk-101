@@ -1,4 +1,5 @@
 import { EnrichedTransaction, MatchingRule, GenericTransaction } from './transaction'
+import type { SkippedRow } from './brokerDefinition'
 import type { TaxYearFeaturesMap } from '../lib/cgt/taxYearFeatures/types'
 
 /**
@@ -205,7 +206,16 @@ export interface ImportOverlap {
   lastDate: string
 }
 
+export interface ImportDetails {
+  /** Content digest for new files, filename and size for older imports. */
+  fileId: string
+  filename: string
+  /** Absent on older imports, which did not save skipped rows. */
+  skippedRows?: SkippedRow[]
+}
+
 export interface DataNotices {
+  importedFiles?: ImportDetails[]
   /**
    * Rows dropped because an identical row from the same broker appeared in
    * another imported file (see removeOverlappingImports)
