@@ -33,6 +33,11 @@ export interface ReportWarning {
   transactionIds?: string[]
 }
 
+/** These entries stay in warnings[] for JSON clients but do not fail --strict. */
+export function isNotice(warning: ReportWarning): boolean {
+  return warning.code === 'NO_DISPOSALS' || warning.code === 'IB_INFERRED_SHORT_EXPIRY'
+}
+
 /** A warning as text: the message, then each detail line indented beneath it */
 export function warningLines(warning: ReportWarning, prefix: string, detailIndent: string): string[] {
   return [`${prefix}${warning.message}`, ...(warning.details ?? []).map(line => `${detailIndent}${line}`)]

@@ -47,7 +47,7 @@ npx -y cgt-visualiser@latest calculate statement1.csv statement2.csv --tax-year 
 - Add `--details` when you need to explain a figure. It adds the matched acquisitions, the FX rate and the Section 104 pool before and after each sale.
 - The default exchange rates are HMRC's monthly rates (bundled with the CLI; only months newer than the bundle are fetched from gov.uk). The other `--fx` sources are `hmrc-yearly` (HMRC's annual averages) and `daily-spot` (European Central Bank daily reference rates, fetched from the Frankfurter API; the ECB publishes rates against the euro, so GBP rates are worked out from those). Only change `--fx` if the user asks, and use the same source every year. `daily-spot` always needs network access, and the HMRC sources need it for recent months; without it you get `FX_RATE_MISSING`. In a sandbox with no network, add `--offline` so the CLI doesn't wait on requests: it then uses the bundled and cached rates only.
 - Add `-o <file>` to write the output to a file instead of stdout.
-- Add `--strict` if you want exit code `3` whenever there are warnings (`NO_DISPOSALS` doesn't count).
+- Add `--strict` if you want exit code `3` whenever there are warnings (the notes `NO_DISPOSALS` and `IB_INFERRED_SHORT_EXPIRY` are excluded).
 
 Exit codes: `0` success, `1` usage error, `2` a file couldn't be read or recognised, `3` warnings with `--strict`.
 
@@ -121,7 +121,7 @@ The JSON has `schemaVersion: 1`. Check it: if it is different, re-read this guid
 
 ## 5. Deal with warnings before presenting figures
 
-Every warning has a `code`, a `message` and usually `transactionIds`. There is one warning per kind of problem. When it covers several items, `details` lists them one per line (for example each currency with missing rates, and its first error). Don't present totals as final while warnings remain; explain them to the user.
+Every warning has a `code`, a `message` and usually `transactionIds`. There is one warning per kind of problem. When it covers several items, `details` lists them one per line (for example each currency with missing rates, and its first error). Explain outstanding warnings before presenting totals as final. The `warnings` array also carries informational notes that do not require corrections when the assumptions match the user's history.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -135,7 +135,8 @@ Every warning has a `code`, a `message` and usually `transactionIds`. There is o
 | `SPLIT_WITHOUT_RATIO` | A broker file records a stock split without its ratio, and no split data covers it, so it wasn't applied | If `--no-auto-splits` was used, run again without it. Otherwise ask the user for the ratio and add a `STOCK_SPLIT` row with it in a Generic CSV |
 | `SPLIT_RATIO_CONFLICT` | Two records of the same stock split gave different ratios; the earliest was used | Ask the user to confirm the correct ratio. If the one used is wrong, fix the split row in a Generic CSV |
 | `SYMBOLS_MATCHED_BY_ISIN` | Different tickers with the same ISIN (e.g. from two brokers) were treated as one security and share a Section 104 pool | Usually nothing; mention it so the user can confirm |
-| `IB_OPTION_HISTORY` | An assignment has no quantity or a short option expiry was inferred | Check the full history for the contract, including assignments and closing trades |
+| `IB_OPTION_HISTORY` | An assignment has no quantity, so the remaining position is unknown | Check the assignment quantity and import corrected records |
+| `IB_INFERRED_SHORT_EXPIRY` | The calculator treated one or more IB sales as written options that expired worthless. This note lists sale IDs and does not fail `--strict` | No action if the user wrote the options and held them to expiry. For a sale of a purchased option, import the earlier purchase. For a position closed before expiry, import the closing trade |
 | `AMBIGUOUS_ASSET_CLASS` | A ticker appears as both a cryptoasset and a security, with some Generic CSV rows unlabelled | Set `asset_class` to `share` or `crypto` on each affected row, including splits, and re-import |
 | `TICKER_ISIN_CONFLICT` | One ticker appears with several ISINs. If they were used at the same time it names different securities and rows with an ISIN are pooled per ISIN; if one followed the other (an ISIN change after a reorganisation) the rows stay in one pool | Overlapping: ask which security the rows without an ISIN belong to and fix them in a Generic CSV. Sequential: confirm it is one holding |
 | `INCOMPLETE_STOCK_PLAN` | Schwab Stock Plan Activity rows have no price, so their cost is missing | Ask for the Schwab Equity Awards export too (a separate file), which has the prices |

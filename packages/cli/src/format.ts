@@ -1,7 +1,7 @@
 import { isConfirmedByHmrcRulesCheck } from '../../../src/lib/cgt/hmrcRulesCheck'
 import { hmrcRulesCheckItem } from '../../../src/lib/freshness'
 import { WEB_APP_URL } from './meta'
-import { CalculateReport, warningLines } from './report'
+import { CalculateReport, isNotice, warningLines } from './report'
 
 const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' })
 
@@ -102,11 +102,12 @@ export function formatCalculateText(report: CalculateReport, today = new Date().
     lines.push(...indent(table(rows, [false, true, true, false])))
   }
 
-  if (report.warnings.length > 0) {
-    lines.push('')
-    lines.push('Warnings')
-    for (const warning of report.warnings) {
-      lines.push(...warningLines(warning, `  ! [${warning.code}] `, '      '))
+  for (const notes of [false, true]) {
+    const entries = report.warnings.filter(warning => isNotice(warning) === notes)
+    if (!entries.length) continue
+    lines.push('', notes ? 'Notes' : 'Warnings')
+    for (const warning of entries) {
+      lines.push(...warningLines(warning, `  ${notes ? '-' : '!'} [${warning.code}] `, '      '))
     }
   }
 

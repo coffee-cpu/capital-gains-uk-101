@@ -187,6 +187,40 @@ describe('cgt-visualiser CLI', () => {
       expect(strict.code).toBe(0)
     })
 
+    it('groups inferred IB expiries into one non-strict note in the year of sale', async () => {
+      const file = fixture('ib-written-options.csv')
+      const args = ['calculate', file, '--tax-year', '2024/25', '--strict', ...OFFLINE]
+      const { code, stdout } = await run(args)
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(0)
+      expect(report.taxYears[0].netGainOrLossGbp).toBe(600)
+      expect(report.warnings).toMatchObject([{ code: 'IB_INFERRED_SHORT_EXPIRY' }])
+      expect(report.warnings[0].transactionIds).toHaveLength(2)
+      expect(report.warnings[0].details).toBeUndefined()
+      const text = await run([...args, '--format', 'text'])
+      expect(text.stdout).toContain('Notes')
+      expect(text.stdout).not.toContain('Warnings')
+      expect(text.stdout).toContain('earlier purchase')
+      expect((await run([...args, '--format', 'csv'])).stderr).toContain('note [IB_INFERRED_SHORT_EXPIRY]')
+
+      // Both options expired in 2025/26, but the sales were in 2024/25.
+      const later = await run(['calculate', file, '--tax-year', '2025/26', '--strict', ...OFFLINE])
+      expect(later.code).toBe(0)
+      expect(JSON.parse(later.stdout).warnings).toEqual([])
+    })
+
+    it('still fails strict mode for a missing IB assignment quantity alongside an expiry note', async () => {
+      // An isolated assignment has no disposal to trigger INCOMPLETE_DISPOSAL.
+      const file = join(tmp, 'assignment.csv')
+      const history = readFileSync(fixture('ib-written-options.csv'), 'utf8')
+      writeFileSync(file, history.trimEnd() + '\nTransaction History,Data,2024-06-01,U123,Call,Assignment,XYZ   241220C00580000,,2,-58000,0,-58000')
+      const mixed = await run(['calculate', file, '--strict', ...OFFLINE])
+      expect(mixed.code).toBe(3)
+      expect(JSON.parse(mixed.stdout).warnings).toMatchObject([
+        { code: 'IB_OPTION_HISTORY' }, { code: 'IB_INFERRED_SHORT_EXPIRY' },
+      ])
+    })
+
     it('warns about incomplete disposals and exits 3 with --strict', async () => {
       const file = join(tmp, 'sell-only.csv')
       writeFileSync(file, 'date,type,symbol,currency,quantity,price,total,fee\n2024-06-03,SELL,VOD,GBP,100,0.70,70,0\n')

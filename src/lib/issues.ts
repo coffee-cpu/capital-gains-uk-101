@@ -26,6 +26,7 @@ export type DataIssueCode =
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
   | 'IB_OPTION_HISTORY'
+  | 'IB_INFERRED_SHORT_EXPIRY'
   | 'AMBIGUOUS_ASSET_CLASS'
   | 'UNKNOWN_TRANSACTION_TYPE'
   | 'INCOMPLETE_STOCK_PLAN'
@@ -251,26 +252,44 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     })
   }
 
-  const uncertainOptions = transactions.filter(tx =>
-    tx.source === BrokerType.INTERACTIVE_BROKERS && !tx.ignored && (
-      (tx.type === 'OPTIONS_ASSIGNED' && !tx.quantity) ||
-      (tx.type === 'OPTIONS_EXPIRED' && (tx.quantity ?? 0) > 0 && tx.id.endsWith('-expiry'))
-    )
+  const missingAssignments = transactions.filter(tx =>
+    tx.source === BrokerType.INTERACTIVE_BROKERS && !tx.ignored &&
+    tx.type === 'OPTIONS_ASSIGNED' && !tx.quantity
   )
-  if (uncertainOptions.length) {
+  if (missingAssignments.length) {
     issues.push({
       code: 'IB_OPTION_HISTORY',
       id: 'ib-option-history',
       severity: 'warning',
-      title: 'Check Interactive Brokers Option History',
-      description: 'Missing option trades or assignment quantities can change the gains for these contracts.',
-      count: uncertainOptions.length,
-      affectedItems: unique(uncertainOptions.map(tx => tx.symbol)),
-      transactionIds: uncertainOptions.map(tx => tx.id),
-      details: uncertainOptions.map(tx => tx.type === 'OPTIONS_ASSIGNED'
-        ? `${tx.symbol}: assignment on ${tx.date} has no quantity. No expiry was inferred for this contract.`
-        : `${tx.symbol}: assumed a short position expired worthless on ${tx.date}. An earlier purchase or a missing close could change this result.`),
-      remedy: both('Check the full contract history and assignment quantities against your broker statements. Import any missing trades.'),
+      title: 'Missing Interactive Brokers Assignment Quantity',
+      description: 'The Interactive Brokers history is missing the number of contracts assigned. The calculator could not determine the remaining position, so it skipped the inferred expiry.',
+      count: missingAssignments.length,
+      affectedItems: unique(missingAssignments.map(tx => tx.symbol)),
+      transactionIds: missingAssignments.map(tx => tx.id),
+      details: missingAssignments.map(tx => `${tx.symbol}: assignment on ${tx.date} has no quantity.`),
+      remedy: both('Check the assigned quantities against your broker statements and import the corrected history.'),
+    })
+  }
+
+  // The sale and its inferred expiry can be in different tax years. Report
+  // the assumption once, against the sales included in this report.
+  const inferredShorts = disposals.filter(({ disposal, matchings }) =>
+    disposal.source === BrokerType.INTERACTIVE_BROKERS && disposal.type === 'OPTIONS_SELL_TO_OPEN' &&
+    matchings.some(match => match.rule === 'SHORT_SELL' && match.acquisitions.some(({ transaction }) =>
+      transaction.type === 'OPTIONS_EXPIRED' && transaction.id.endsWith('-expiry')
+    ))
+  )
+  if (inferredShorts.length) {
+    const n = inferredShorts.length
+    issues.push({
+      code: 'IB_INFERRED_SHORT_EXPIRY',
+      id: 'ib-inferred-short-expiry',
+      severity: 'info',
+      title: 'Inferred Option Expiries',
+      description: `For ${n} Interactive Brokers option sale${s(n)}, the calculator assumed the written options expired worthless. If that’s correct, no action is needed. If you sold an option you owned, import the earlier purchase. If you closed a short position, import the closing trade.`,
+      count: n,
+      affectedItems: unique(inferredShorts.map(d => d.disposal.symbol)),
+      transactionIds: inferredShorts.map(d => d.disposal.id),
     })
   }
 
