@@ -146,17 +146,22 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     const rows = skippedFiles.flatMap(f => f.skippedRows ?? [])
     const exempt = rows.every(row => row.exempt)
     const one = rows.length === 1
+    // Skipped rows lack stable trade IDs. Overlapping exports may report the same trade.
+    const multipleFiles = skippedFiles.length > 1
+    const summary = multipleFiles
+      ? `Rows from ${skippedFiles.length} files could not be read and were left out`
+      : `${rows.length} row${s(rows.length)} could not be read and ${one ? 'was' : 'were'} left out`
     issues.push({
       code: 'SKIPPED_ROWS',
       id: 'skipped-rows',
       severity: 'warning',
       title: 'Rows Left Out',
-      description: `${rows.length} row${s(rows.length)} could not be read and ${one ? 'was' : 'were'} left out: ` +
+      description: `${summary}: ` +
         skippedFiles.map(f => `"${f.filename}" (${describeSkippedRows(f.skippedRows ?? [], 5)})`).join('; ') + '. ' +
         (exempt
           ? `${one ? 'It is' : 'They are'} exempt from Capital Gains Tax, so the totals are unaffected.`
           : `The totals will be wrong until ${one ? 'it is' : 'they are'} fixed.`),
-      count: rows.length,
+      count: multipleFiles ? undefined : rows.length,
       ...(!exempt && {
         remedy: {
           web: 'Correct the source files. Start a new session and import all your files again to avoid counting trades twice.',

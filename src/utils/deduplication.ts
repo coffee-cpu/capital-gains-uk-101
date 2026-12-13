@@ -110,7 +110,11 @@ export function findOverlappingImports(
 }
 
 /** Keep the overlap diagnostics before filtering superseded Stock Plan Activity. */
-export function deduplicateTransactions(allTransactions: GenericTransaction[]) {
+export function deduplicateTransactions(allTransactions: GenericTransaction[]): {
+  transactions: GenericTransaction[]
+  overlappingRows: GenericTransaction[]
+  importOverlaps: ImportOverlap[]
+} {
   const { kept, removed: overlappingRows, overlaps: importOverlaps } = findOverlappingImports(allTransactions)
   return { transactions: removeSupersededStockPlanActivity(kept), overlappingRows, importOverlaps }
 }

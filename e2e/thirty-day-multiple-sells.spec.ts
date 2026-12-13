@@ -116,14 +116,15 @@ test.describe('30-Day Rule - Multiple Same-Day Disposals', () => {
 
     await page.getByRole('button', { name: /Disposals/ }).click()
     const sales = page.getByRole('button').filter({ hasText: 'INTC' }).filter({ hasText: '2024-08-01' })
+    const shares = (quantity: number) => page.getByText(`${quantity}.00 shares`, { exact: true })
     const matched = (rule: string) => page.getByText(rule, { exact: true }).locator('..')
 
-    await sales.filter({ hasText: '100.00 shares' }).click()
-    await expect(matched('30-Day Rule')).toContainText('100.00 shares')
+    await sales.filter({ has: shares(100) }).click()
+    await expect(matched('30-Day Rule').filter({ has: shares(100) })).toBeVisible()
 
-    await sales.filter({ hasText: '50.00 shares' }).click()
-    await expect(matched('30-Day Rule')).toContainText('20.00 shares')
-    await expect(matched('Section 104 Pool')).toContainText('30.00 shares')
+    await sales.filter({ has: shares(50) }).click()
+    await expect(matched('30-Day Rule').filter({ has: shares(20) })).toBeVisible()
+    await expect(matched('Section 104 Pool').filter({ has: shares(30) })).toBeVisible()
   })
 
   test('should preserve remaining pool shares correctly', async ({ page }) => {

@@ -28,6 +28,8 @@ npx -y cgt-visualiser@latest brokers
 
 If a broker isn't supported, the user can provide a Generic CSV with these columns: `date,type,symbol,currency,quantity,price,total,fee`, plus optional `name`, `notes`, `gross_dividend` (before tax, required for dividends with non-zero `withholding_tax`), `withholding_tax` (tax deducted from this dividend or interest payment, excluding separate tax rows), `fee_currency` (only when the fee was charged in a different currency from the row's `currency`, e.g. a GBP fee on a USD trade), `split_ratio`, `isin` (the 12-character ISIN, which matches the security across brokers that use different tickers) and `asset_class` (`share` or `crypto`). The asset class determines the holding and SA108 section. Set `crypto` for fiat-priced tokens. When a share and a token use the same ticker, set the class on every trade and `STOCK_SPLIT` row. Dates must be `YYYY-MM-DD`. Every row needs a `currency` (e.g. `GBP`, `USD`) except `STOCK_SPLIT` rows: a row without one is skipped, not guessed. The type must be one of `BUY`, `SELL`, `DIVIDEND`, `INTEREST`, `FEE`, `TAX`, `TRANSFER` or `STOCK_SPLIT`.
 
+For both `BUY` and `SELL`, supply a `symbol`, a positive `quantity` and a `price` of zero or more. If the broker shows a sale as `-10`, use `SELL` with `quantity` set to `10`. Leave `total` and `fee` blank or enter numbers. The importer skips trades with invalid values.
+
 ## 2. Check the files are recognised
 
 ```bash
