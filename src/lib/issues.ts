@@ -25,6 +25,7 @@ export type DataIssueCode =
   | 'SPLIT_DATA_REJECTED'
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
+  | 'IB_OPTION_HISTORY'
   | 'AMBIGUOUS_ASSET_CLASS'
   | 'UNKNOWN_TRANSACTION_TYPE'
   | 'INCOMPLETE_STOCK_PLAN'
@@ -247,6 +248,29 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
         web: 'Reload the page to try again, or add STOCK_SPLIT rows in a Generic CSV file.',
         cli: 'Run once online (not with --offline) to cache the data, or add STOCK_SPLIT rows in a Generic CSV.',
       },
+    })
+  }
+
+  const uncertainOptions = transactions.filter(tx =>
+    tx.source === BrokerType.INTERACTIVE_BROKERS && !tx.ignored && (
+      (tx.type === 'OPTIONS_ASSIGNED' && !tx.quantity) ||
+      (tx.type === 'OPTIONS_EXPIRED' && (tx.quantity ?? 0) > 0 && tx.id.endsWith('-expiry'))
+    )
+  )
+  if (uncertainOptions.length) {
+    issues.push({
+      code: 'IB_OPTION_HISTORY',
+      id: 'ib-option-history',
+      severity: 'warning',
+      title: 'Check Interactive Brokers Option History',
+      description: 'Missing option trades or assignment quantities can change the gains for these contracts.',
+      count: uncertainOptions.length,
+      affectedItems: unique(uncertainOptions.map(tx => tx.symbol)),
+      transactionIds: uncertainOptions.map(tx => tx.id),
+      details: uncertainOptions.map(tx => tx.type === 'OPTIONS_ASSIGNED'
+        ? `${tx.symbol}: assignment on ${tx.date} has no quantity. No expiry was inferred for this contract.`
+        : `${tx.symbol}: assumed a short position expired worthless on ${tx.date}. An earlier purchase or a missing close could change this result.`),
+      remedy: both('Check the full contract history and assignment quantities against your broker statements. Import any missing trades.'),
     })
   }
 

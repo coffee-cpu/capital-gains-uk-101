@@ -53,7 +53,11 @@ export function applySameDayRule(
     // For each date, match buys and sells
     for (const dateTransactions of byDate.values()) {
       const buys = dateTransactions.filter(tx => isAcquisition(tx))
-      const sells = dateTransactions.filter(tx => isDisposal(tx))
+      // A replayed option sale can have a closing leg and an uncovered
+      // short leg. Only the closing leg can consume the day's long buys.
+      const sells = dateTransactions.filter(tx =>
+        isDisposal(tx) && !(tx.is_short_sell && tx.type === 'OPTIONS_SELL_TO_OPEN')
+      )
 
       if (buys.length === 0 || sells.length === 0) {
         continue // No same-day matches possible

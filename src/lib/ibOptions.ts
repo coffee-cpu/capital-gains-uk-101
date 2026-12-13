@@ -61,6 +61,7 @@ export function replayIBOptions(
   trades.sort((a, b) => a.date.localeCompare(b.date) || priority(a) - priority(b) ||
     (a.price ?? 0) - (b.price ?? 0) || (a.quantity ?? 0) - (b.quantity ?? 0) || (a.fee ?? 0) - (b.fee ?? 0))
 
+  const unknownAssignments = new Set<string>()
   const positions = new Map<string, { balance: number; last: GenericTransaction }>()
   const tradeSet = new Set(trades)
   const result = rows.filter(tx => !tradeSet.has(tx))
@@ -68,9 +69,16 @@ export function replayIBOptions(
     const balance = positions.get(tx.symbol)?.balance ?? 0
     const quantity = Math.abs(tx.quantity ?? 0)
     if (tx.type === 'OPTIONS_ASSIGNED') {
-      // Older imports stripped the sign. An assignment closes the held side.
+      // Without a size, we cannot know whether a partial position survived.
+      // Suppress the inferred expiry and surface the missing data in Issues.
+      if (!quantity) {
+        unknownAssignments.add(tx.symbol)
+        result.push(tx)
+        continue
+      }
+      // The parser stores absolute quantities. An assignment closes the held side.
       const delta = balance > 0 ? -quantity : quantity
-      result.push(balance ? { ...tx, quantity: tx.quantity == null ? null : delta } : tx)
+      result.push(balance ? { ...tx, quantity: delta } : tx)
       // Missing history cannot turn an assignment into a new open position.
       const remaining = Math.sign(balance) * Math.max(0, Math.abs(balance) - quantity)
       positions.set(tx.symbol, { balance: remaining, last: tx })
@@ -89,6 +97,7 @@ export function replayIBOptions(
   }
 
   for (const { balance, last } of positions.values()) {
+    if (unknownAssignments.has(last.symbol)) continue
     if (!balance || !last.expiration_date || last.expiration_date > referenceDate) continue
     result.push({
       ...last,

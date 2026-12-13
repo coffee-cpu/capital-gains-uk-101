@@ -414,7 +414,7 @@ function normalizeTradeRow(
       ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
       symbol,
       type,
-      quantity: transactionType === 'Assignment' ? rawQuantity : quantity,
+      quantity,
       price,
       total,
       fee: commission || null,

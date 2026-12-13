@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importCSVText } from '../import'
+import { findDataIssues } from '../issues'
 import { runPipeline } from '../pipeline'
 import type { GenericTransaction } from '../../types/transaction'
 
@@ -69,12 +70,54 @@ describe('Interactive Brokers option history', () => {
     expect(rows.map(tx => tx.type)).toEqual(['OPTIONS_BUY_TO_OPEN', 'OPTIONS_EXPIRED'])
   })
 
+  it('does not assume a worthless expiry when an assignment omits the contract count', async () => {
+    const assignment = second.replace(',Buy,', ',Assignment,').replace(',1,2,-200', ',,2,-58000')
+    const result = await calculate(statement('a', short, assignment))
+    expect(result.transactions.map(tx => tx.type)).toEqual(['OPTIONS_SELL_TO_OPEN', 'OPTIONS_ASSIGNED'])
+    expect(result.disposals).toMatchObject([{ isIncomplete: true, gainOrLossGbp: 0 }])
+    expect(findDataIssues(result)).toContainEqual(expect.objectContaining({
+      code: 'IB_OPTION_HISTORY', transactionIds: ['a-2'],
+    }))
+  })
+
+  it('warns when the only cover for an inferred short is an assumed expiry', async () => {
+    const result = await calculate(statement('a', short))
+    expect(result.disposals).toMatchObject([{ isIncomplete: false, gainOrLossGbp: 300 }])
+    expect(findDataIssues(result)).toContainEqual(expect.objectContaining({
+      code: 'IB_OPTION_HISTORY', transactionIds: ['a-1-expiry'],
+    }))
+  })
+
   it('does not infer a second closure for an assigned short position', async () => {
     const assignment = second.replace(',Buy,', ',Assignment,')
     const result = await calculate([...statement('a', short), ...statement('b', assignment)])
     expect(result.transactions.map(tx => tx.type)).toEqual(['OPTIONS_SELL_TO_OPEN', 'OPTIONS_ASSIGNED'])
     const missing = await calculate(statement('only', assignment))
     expect(missing.transactions.map(tx => tx.type)).toEqual(['OPTIONS_ASSIGNED'])
+  })
+
+  it('keeps a same-day long purchase available when a larger sale also opens a short', async () => {
+    const reversal = short.replace('2024-04-10', '2024-05-05').replace('-1,3,300,0,300', '-2,3,600,0,600')
+    for (const rows of [statement('a', reversal, buy, second), statement('b', buy, reversal, second)]) {
+      const result = await calculate(rows)
+      expect(result.disposals.find(d => d.disposal.type === 'OPTIONS_SELL_TO_CLOSE')).toMatchObject({
+        isIncomplete: false, gainOrLossGbp: 200, matchings: [{ rule: 'SAME_DAY' }],
+      })
+      expect(result.disposals.find(d => d.disposal.type === 'OPTIONS_SELL_TO_OPEN')).toMatchObject({
+        isIncomplete: false, gainOrLossGbp: 100, matchings: [{ rule: 'SHORT_SELL' }],
+      })
+    }
+  })
+
+  it('leaves only the open short incomplete before a cover has been imported', async () => {
+    const reversal = short.replace('2024-04-10', '2024-05-05').replace('-1,3,300,0,300', '-2,3,600,0,600')
+    const result = await calculate(statement('a', buy, reversal), '2024-06-01')
+    expect(result.disposals.find(d => d.disposal.type === 'OPTIONS_SELL_TO_CLOSE')).toMatchObject({
+      isIncomplete: false, gainOrLossGbp: 200,
+    })
+    expect(result.disposals.find(d => d.disposal.type === 'OPTIONS_SELL_TO_OPEN')).toMatchObject({
+      isIncomplete: true, unmatchedQuantity: 1,
+    })
   })
 
   it('allocates proceeds and fees once when a sale closes a long and opens a short', async () => {

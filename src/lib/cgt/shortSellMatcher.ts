@@ -1,3 +1,4 @@
+import { BrokerType } from '../../types/broker'
 import { EnrichedTransaction } from '../../types/transaction'
 import { MatchingResult } from '../../types/cgt'
 import { MatchingStage } from './pipeline'
@@ -86,6 +87,11 @@ export function applyShortSellRule(
           remainingQuantity: quantity,
         })
       } else if (isAcquisition(tx) && shortPositions.length > 0) {
+        // IB replay already separates a cover from a new long position.
+        // A same-day purchase opening a long belongs to the closing sale,
+        // even when the balance of that sale opens a short.
+        if (tx.source === BrokerType.INTERACTIVE_BROKERS && tx.type === 'OPTIONS_BUY_TO_OPEN') continue
+
         // BUY can cover open short positions
         let remainingBuyQuantity = quantity
 
