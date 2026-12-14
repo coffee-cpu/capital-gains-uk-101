@@ -39,6 +39,15 @@ describe('importCSVText', () => {
     )
   })
 
+  it.each([
+    ['trading212-example.csv', 'T212-BUY-001'],
+    ['coinbase-example.csv', 'abc123def456789a'],
+    ['coinbasepro-example.csv', 'XRP-GBP:191723'],
+  ])('retains the broker reference separately from the file ID for %s', (file, id) => {
+    const { transactions } = importCSVText(readExample('/examples/' + file), 'example')
+    expect(transactions).toContainEqual(expect.objectContaining({ broker_transaction_id: id }))
+  })
+
   it('keeps both legs of Coinbase Pro trades through Generic CSV without inventing GBP prices', () => {
     const { transactions } = importCSVText(readExample('/examples/coinbasepro-example.csv'), 'cb')
     const imported = importCSVText(transactionsToGenericCSV(transactions), 'generic')

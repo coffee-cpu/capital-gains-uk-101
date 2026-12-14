@@ -400,6 +400,58 @@ describe('overlapping imports', () => {
     expect(result.map(tx => tx.id)).toEqual(['b_csv-200-1', 'b_csv-200-2'])
   })
 
+  it('removes just the repeated execution from partially overlapping exports', () => {
+    const rows = [
+      trade('a-1', { broker_transaction_id: 'one' }),
+      trade('a-2', { broker_transaction_id: 'two' }),
+      trade('b-1', { broker_transaction_id: 'two' }),
+      trade('b-2', { broker_transaction_id: 'three' }),
+    ]
+    for (const order of [rows, [...rows].reverse()]) {
+      const { kept, removed, overlaps } = findOverlappingImports(order)
+      expect(kept.map(tx => tx.broker_transaction_id).sort()).toEqual(['one', 'three', 'two'])
+      expect(removed.map(tx => tx.broker_transaction_id)).toEqual(['two'])
+      expect(overlaps).toMatchObject([{ rows: 1 }])
+    }
+  })
+
+  it('counts older rows without IDs alongside known fills', () => {
+    const known = [
+      trade('a-1', { broker_transaction_id: 'first' }),
+      trade('b-1', { broker_transaction_id: 'second' }),
+    ]
+    const saved = [trade('old-1'), trade('old-2'), trade('old-3')]
+    for (const count of [1, 2, 3]) {
+      const rows = [...saved.slice(0, count), ...known]
+      for (const order of [rows, [...rows].reverse()]) {
+        const { kept, removed } = findOverlappingImports(order)
+        expect(kept).toHaveLength(Math.max(count, 2))
+        expect(kept).toEqual(expect.arrayContaining(known))
+        expect(removed).toHaveLength(Math.min(count, 2))
+      }
+    }
+  })
+
+  it('still compares financial details and matches older exports when one ID is known', () => {
+    const original = trade('a-1', { broker_transaction_id: 'one' })
+    const differentFee = trade('b-1', { broker_transaction_id: 'one', fee: 2 })
+    const legacy = trade('old-1')
+    const { kept, removed } = findOverlappingImports([original, differentFee, legacy])
+    expect(kept).toEqual([original, differentFee])
+    expect(removed).toEqual([legacy])
+  })
+
+  it('respects repeated fills and missing IDs within a single export', () => {
+    const { kept } = findOverlappingImports([
+      trade('a-1', { broker_transaction_id: 'one' }),
+      trade('a-2', { broker_transaction_id: 'one' }),
+      trade('a-3'),
+      trade('b-1', { broker_transaction_id: 'one' }),
+      trade('b-2', { broker_transaction_id: 'two' }),
+    ])
+    expect(kept.map(tx => tx.id)).toEqual(['a-1', 'a-2', 'b-2'])
+  })
+
   it('keeps matching rows from different brokers', () => {
     const { transactions: result } = deduplicateTransactions([
       trade('a_csv-100-1'),
