@@ -328,6 +328,30 @@ describe('cgt-visualiser CLI', () => {
       }
     })
 
+    it.each([
+      ['BUY', 'ETH', 11, -11, 'LINK', 10, 45],
+      ['SELL', 'LINK', 10, 9, 'ETH', 9, 40],
+    ] as const)('deducts one fee on a Coinbase Pro %s swap through final liquidation', async (side, start, units, total, end, received, gain) => {
+      const file = join(tmp, 'swap.csv')
+      const output = join(tmp, 'converted.csv')
+      writeFileSync(file, [
+        'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit,gbp_value',
+        `default,1,${start}-GBP,BUY,2024-05-11T11:00:00Z,${units},${start},5,0,-${units * 5},GBP,`,
+        `default,2,LINK-ETH,${side},2024-07-11T11:00:00Z,10,LINK,1,1,${total},ETH,10`,
+        `default,3,${end}-GBP,SELL,2024-09-11T11:00:00Z,${received},${end},10,0,${received * 10},GBP,`,
+      ].join('\n'))
+
+      expect((await run(['normalize', file, '-o', output])).code).toBe(0)
+      for (const input of [file, output]) {
+        const { code, stdout } = await run(['calculate', input, '--strict', ...OFFLINE])
+        const report: CalculateReport = JSON.parse(stdout)
+        expect(code).toBe(0)
+        expect(report.warnings).toEqual([])
+        // All units sold. The gain is the GBP received less the GBP paid.
+        expect(report.taxYears[0].netGainOrLossGbp).toBe(gain)
+      }
+    })
+
     it('warns when rows repeated across overlapping files are counted once', async () => {
       const header = 'date,type,symbol,currency,quantity,price,total,fee\n'
       const buy = '2024-05-01,BUY,VOD,GBP,100,1.00,100,0\n'
