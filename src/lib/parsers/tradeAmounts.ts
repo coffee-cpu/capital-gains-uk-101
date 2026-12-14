@@ -17,9 +17,13 @@ export function parseTradeNumber(value: string | undefined): number | undefined 
     .replace(/^([+-]?)[$£€]\s*/, '$1')
     .replace(/[$£€]$/, '').trim()
   const decimalText = unwrap(text)
-  const decimal = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
-  if (!decimal.test(decimalText)) return undefined
-  const parsed = Number(decimalText.replaceAll(',', ''))
+  // Require groups of three with a consistent separator. Broker exports may
+  // use ordinary spaces, non-breaking spaces or narrow non-breaking spaces.
+  const decimal = /^[+-]?(?:(?:\d+|\d{1,3}([, \u00a0\u202f])\d{3}(?:\1\d{3})*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+  const match = decimal.exec(decimalText)
+  if (!match) return undefined
+  const separator = match[1]
+  const parsed = Number(separator ? decimalText.replaceAll(separator, '') : decimalText)
   if (parsed === 0 && /[1-9]/.test(decimalText.split(/[eE]/)[0])) return undefined
   return Number.isFinite(parsed) ? parsed : undefined
 }
