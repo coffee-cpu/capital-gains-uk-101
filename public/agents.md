@@ -162,6 +162,8 @@ npx -y cgt-visualiser@latest detect transactions.csv --format json   # "transact
 
 `normalize` refuses files containing options or short sells, because Generic CSV can't represent them. For those, keep calculating from the original files.
 
+Check stderr even when `normalize` succeeds. If it warns about omitted Schwab Stock Plan Activity, include the matching Equity Awards export and run the conversion again.
+
 ## 6. Create a PDF report (optional)
 
 If the user wants a report to keep with their tax records, write a PDF for one tax year (version 0.3.0 and later). It is the same report as the web app's **Export PDF** button: the summary, the SA108 figures with box numbers, dividend and interest income, every disposal with how it was matched, the Section 104 holdings at the year end, and warnings about missing exchange rates or unmatched sales.
