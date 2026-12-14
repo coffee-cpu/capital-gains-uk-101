@@ -1,7 +1,7 @@
 import type { CGTCalculationResult, DataNotices, DisposalRecord } from '../types/cgt'
 import type { EnrichedTransaction } from '../types/transaction'
 import { BrokerType } from '../types/broker'
-import { describeSkippedRows } from './import'
+import { describeSkippedRows, skippedRowSummary } from './import'
 import { groupBy } from './cgt/utils'
 import type { SplitRejectionReason } from './splits/splitDataSource'
 
@@ -150,14 +150,18 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     const multipleFiles = skippedFiles.length > 1
     const partial = rows.some(row => row.partial)
     const subject = multipleFiles ? `Rows from ${skippedFiles.length} files` : `${rows.length} row${s(rows.length)}`
-    const summary = partial
-      ? `${subject} could not be fully imported`
-      : `${subject} could not be read and ${one ? 'was' : 'were'} left out`
+    const mixed = partial && rows.some(row => !row.partial)
+    let summary = `${subject} could not be read and ${one ? 'was' : 'were'} left out`
+    if (partial) {
+      summary = multipleFiles
+        ? `${subject} were ${mixed ? 'skipped or ' : ''}partially imported`
+        : skippedRowSummary(rows)
+    }
     issues.push({
       code: 'SKIPPED_ROWS',
       id: 'skipped-rows',
       severity: 'warning',
-      title: partial ? 'Rows Not Fully Imported' : 'Rows Left Out',
+      title: mixed ? 'Skipped and Partially Imported Rows' : partial ? 'Partially Imported Rows' : 'Rows Left Out',
       description: `${summary}: ` +
         skippedFiles.map(f => `"${f.filename}" (${describeSkippedRows(f.skippedRows ?? [], 5)})`).join('; ') + '. ' +
         (exempt

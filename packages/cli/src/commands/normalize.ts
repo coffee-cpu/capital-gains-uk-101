@@ -1,4 +1,4 @@
-import { describeSkippedRows, importCSVText } from '../../../../src/lib/import'
+import { describeSkippedRows, importCSVText, skippedRowSummary } from '../../../../src/lib/import'
 import { genericCSVExportProblem, transactionsToGenericCSV } from '../../../../src/utils/csvExport'
 import { deduplicateTransactions } from '../../../../src/utils/deduplication'
 import { BrokerType } from '../../../../src/types/broker'
@@ -38,9 +38,8 @@ export function normalize(files: InputFile[]): {
       const imported = importCSVText(file.text, file.fileId)
       transactions.push(...imported.transactions)
       if (imported.skippedRows.length > 0) {
-        const status = imported.skippedRows.some(row => row.partial) ? 'not fully imported' : 'were left out'
         skippedRowMessages.push(
-          `"${file.path}": ${imported.skippedRows.length} row(s) ${status} ` +
+          `"${file.path}": ${skippedRowSummary(imported.skippedRows)} ` +
           `(${describeSkippedRows(imported.skippedRows, 5)})`
         )
       }

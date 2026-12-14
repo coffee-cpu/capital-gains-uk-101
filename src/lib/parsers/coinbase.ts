@@ -146,7 +146,7 @@ function parseConvertNotes(
   if (!notes) return null
 
   // Match pattern: "Converted X.XX ASSET1 to Y.YY ASSET2"
-  const match = notes.trim().match(/^Converted\s+\S+\s+\S+\s+to\s+([\d.,eE+-]+)\s+(\w+(?:[.-]\w+)*)$/i)
+  const match = notes.trim().match(/^Converted\s+\S+\s+\S+\s+to\s+([\d.,eE+-]+)\s+(\w+(?:[.-]\w+)*)(?:\s+on Coinbase)?\.?$/i)
   if (!match) return null
 
   const acquiredQuantity = parseTradeNumber(match[1])

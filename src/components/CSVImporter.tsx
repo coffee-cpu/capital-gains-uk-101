@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createFileId, describeSkippedRows, skippedRowLabel, importCSVText } from '../lib/import'
+import { createFileId, describeSkippedRows, skippedRowSummary, importCSVText } from '../lib/import'
 import { useTransactionStore, selectTransactions } from '../stores/transactionStore'
 import { db, isFileImported, removeSampleData, saveImport } from '../lib/db'
 import { BrokerFormatsList } from './BrokerFormatsList'
@@ -87,7 +87,7 @@ export function CSVImporter() {
         success: true,
         message: `"${file.name}": ${transactions.length} transactions from ${broker}` +
           (skippedRows.length > 0
-            ? ` — ${skippedRows.length} ${skippedRowLabel(skippedRows)} (${describeSkippedRows(skippedRows)})`
+            ? ` — ${skippedRowSummary(skippedRows)} (${describeSkippedRows(skippedRows)})`
             : ''),
         count: transactions.length
       }

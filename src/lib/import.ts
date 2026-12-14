@@ -17,8 +17,14 @@ export interface CSVImportResult {
   skippedRows: SkippedRow[]
 }
 
-export function skippedRowLabel(rows: SkippedRow[]): string {
-  return rows.some(row => row.partial) ? 'row(s) not fully imported' : 'row(s) skipped'
+export function skippedRowSummary(rows: SkippedRow[]): string {
+  const partial = rows.filter(row => row.partial).length
+  const skipped = rows.length - partial
+  const count = (n: number) => `${n} row${n === 1 ? '' : 's'}`
+  return [
+    skipped && `${count(skipped)} skipped`,
+    partial && `${count(partial)} partially imported`,
+  ].filter(Boolean).join(' and ')
 }
 
 /** Short description of skipped rows for messages, e.g. 'row 3: unrecognised type "SEL"' */

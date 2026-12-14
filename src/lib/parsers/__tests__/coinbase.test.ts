@@ -24,7 +24,15 @@ describe('Coinbase Parser', () => {
       expect(skipped).toEqual([{ reason: expect.stringContaining(type + ' BTC') }])
     })
 
-    it.each(['', 'Converted 2 BTC to 1.2.3 ETH', 'Converted 2 BTC to 0 ETH'])(
+    it.each(['.', ' on Coinbase', ' on Coinbase.'])('accepts a conversion ending in "%s"', suffix => {
+      const row = { ...buy, 'Transaction Type': 'Convert', Notes: 'Converted 2 BTC to 3 ETH' + suffix }
+      expect(normalizeCoinbaseTransactions([row], 'f')).toMatchObject([
+        { type: 'SELL', symbol: 'BTC' },
+        { type: 'BUY', symbol: 'ETH', quantity: 3 },
+      ])
+    })
+
+    it.each(['', 'Converted 2 BTC to 1.2.3 ETH', 'Converted 2 BTC to 0 ETH', 'Converted 2 BTC to 3 ETH or LTC'])(
       'reports a missing purchase and preserves the sale for Convert notes "%s"', notes => {
         const skipped: SkippedRow[] = []
         const sale = { ...buy, 'Transaction Type': 'Convert', 'Quantity Transacted': '-2', Notes: notes }
