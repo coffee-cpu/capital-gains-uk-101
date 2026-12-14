@@ -395,6 +395,7 @@ describe('Generic CSV Parser - number and date validation', () => {
     ['quantity', ''], ['quantity', '0'], ['quantity', '-5'], ['quantity', '2x'],
     ['price', ''], ['price', '-1'], ['price', '1O'], ['price', '1,25'],
     ['price', '1e999'], ['price', '1e-999'], ['price', '10.5.1'], ['price', '0x10'], ['price', '10XYZ'],
+    ['price', '12 34.56'], ['quantity', '1  234'], ['total', '1,234 567'], ['price', '1.23 456'],
     ['fee', '1x'], ['total', '20?'],
   ])('reports a bad %s (%s) without losing valid neighbouring trades', (field, value) => {
     const skipped: SkippedRow[] = []
@@ -416,6 +417,16 @@ describe('Generic CSV Parser - number and date validation', () => {
     ], 'f')
     expect(result[0]).toMatchObject({ quantity: 1e-8, price: 0, total: null, fee: null })
     expect(result[1]).toMatchObject({ quantity: 0.5, price: 10.5, total: -5.25, fee: 0.01 })
+  })
+
+  it.each([' ', '\u00a0', '\u202f'])('reads consistently grouped thousands with separator %j', space => {
+    const [tx] = normalizeGenericTransactions([
+      row({
+        type: 'SELL', quantity: '1' + space + '000', price: 'USD 1' + space + '234.56',
+        total: '(1' + space + '234' + space + '560.00)', fee: '$1' + space + '500.25',
+      }),
+    ], 'f')
+    expect(tx).toMatchObject({ quantity: 1000, price: 1234.56, total: -1234560, fee: 1500.25 })
   })
 
   it('reads thousands separators and currency symbols in amounts', () => {
