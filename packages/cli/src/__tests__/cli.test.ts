@@ -406,6 +406,25 @@ describe('cgt-visualiser CLI', () => {
       expect(warning!.message).toContain('row 3: unrecognised type "SEL"')
     })
 
+    it('fails strict mode for a malformed IB gross amount used to derive the price', async () => {
+      const file = join(tmp, 'ib.csv')
+      writeFileSync(file, [
+        'Statement,Header,Field Name,Field Value',
+        'Statement,Data,Title,Transaction History',
+        'Summary,Header,Field Name,Field Value',
+        'Summary,Data,Base Currency,GBP',
+        'Transaction History,Header,Date,Account,Description,Transaction Type,Symbol,Quantity,Price,Gross Amount ,Commission,Net Amount',
+        'Transaction History,Data,2024-05-16,U123,Example,Buy,ABC,10,10,-1O0,0,-100',
+        'Transaction History,Data,2024-07-16,U123,Example,Sell,ABC,-10,15,150,-,150',
+      ].join('\n'))
+
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.inputs[0].transactions).toBe(1)
+      expect(report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message).toContain('Gross Amount')
+    })
+
     it('fails strict mode for a Schwab price with a numeric prefix', async () => {
       const file = join(tmp, 'schwab.csv')
       writeFileSync(file, [
