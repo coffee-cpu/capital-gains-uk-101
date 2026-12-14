@@ -152,7 +152,7 @@ describe('CGT report document', () => {
       dataNotices: {
         overlappingRows: [], splitConflicts: [], splitDataUnavailableYears: [2023],
         importedFiles: [{ fileId: 'a', filename: '/private/trades.csv', skippedRows: [
-          { reason: 'bad date' }, { reason: 'gilt', exempt: true },
+          { reason: 'bad date' }, { reason: 'gilt', exempt: true }, { reason: 'bad conversion', partial: true },
         ] }],
       },
     })).join('\n')
@@ -161,6 +161,8 @@ describe('CGT report document', () => {
     expect(lines).toContain('Stock split data was unavailable for 2023')
     expect(lines).not.toContain('trades.csv')
     expect(lines).not.toContain('bad date')
+    expect(lines).toContain('only partially imported')
+    expect(lines).not.toContain('bad conversion')
   })
 
   it('counts files with skipped trades across exports, excluding exempt-only files', () => {

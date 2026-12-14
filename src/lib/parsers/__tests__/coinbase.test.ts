@@ -5,6 +5,35 @@ import type { SkippedRow } from '../../../types/brokerDefinition'
 
 describe('Coinbase Parser', () => {
   describe('normalizeCoinbaseTransactions', () => {
+    const buy = {
+      'Timestamp': '2024-05-11 10:30:00 UTC', 'Transaction Type': 'Buy', 'Asset': 'BTC',
+      'Quantity Transacted': '2', 'Price Currency': 'GBP', 'Price at Transaction': '£10',
+      'Subtotal': '20', 'Total (inclusive of fees and/or spread)': '21', 'Fees and/or Spread': '1',
+    }
+
+    it.each([
+      ['Buy', 'Price at Transaction', '£1O'], ['Sell', 'Quantity Transacted', '-2x'],
+      ['Advanced Trade Buy', 'Subtotal', '1O'], ['Advanced Trade Sell', 'Fees and/or Spread', '1.2.3'],
+      ['Convert', 'Total (inclusive of fees and/or spread)', '1O'],
+      ['Reward Income', 'Quantity Transacted', '0'], ['Staking Income', 'Price at Transaction', ''],
+    ])('reports bad %s amounts before emitting any entries', (type, field, value) => {
+      const skipped: SkippedRow[] = []
+      const bad = { ...buy, 'Transaction Type': type, [field]: value }
+      const result = normalizeCoinbaseTransactions([bad, buy], 'f', skipped)
+      expect(result.map(tx => tx.id)).toEqual(['f-1'])
+      expect(skipped).toEqual([{ reason: expect.stringContaining(type + ' BTC') }])
+    })
+
+    it.each(['', 'Converted 2 BTC to 1.2.3 ETH', 'Converted 2 BTC to 0 ETH'])(
+      'reports a missing purchase and preserves the sale for Convert notes "%s"', notes => {
+        const skipped: SkippedRow[] = []
+        const sale = { ...buy, 'Transaction Type': 'Convert', 'Quantity Transacted': '-2', Notes: notes }
+        const result = normalizeCoinbaseTransactions([sale], 'f', skipped)
+        expect(result).toMatchObject([{ type: 'SELL', symbol: 'BTC', quantity: 2 }])
+        expect(skipped).toEqual([{ partial: true, reason: expect.stringContaining('sale kept, purchase omitted') }])
+      }
+    )
+
     it('should parse Buy transactions correctly', () => {
       const rows: RawCSVRow[] = [
         {

@@ -38,8 +38,9 @@ export function normalize(files: InputFile[]): {
       const imported = importCSVText(file.text, file.fileId)
       transactions.push(...imported.transactions)
       if (imported.skippedRows.length > 0) {
+        const status = imported.skippedRows.some(row => row.partial) ? 'not fully imported' : 'were left out'
         skippedRowMessages.push(
-          `"${file.path}": ${imported.skippedRows.length} row(s) were left out ` +
+          `"${file.path}": ${imported.skippedRows.length} row(s) ${status} ` +
           `(${describeSkippedRows(imported.skippedRows, 5)})`
         )
       }

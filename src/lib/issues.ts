@@ -148,14 +148,16 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     const one = rows.length === 1
     // Skipped rows lack stable trade IDs. Overlapping exports may report the same trade.
     const multipleFiles = skippedFiles.length > 1
-    const summary = multipleFiles
-      ? `Rows from ${skippedFiles.length} files could not be read and were left out`
-      : `${rows.length} row${s(rows.length)} could not be read and ${one ? 'was' : 'were'} left out`
+    const partial = rows.some(row => row.partial)
+    const subject = multipleFiles ? `Rows from ${skippedFiles.length} files` : `${rows.length} row${s(rows.length)}`
+    const summary = partial
+      ? `${subject} could not be fully imported`
+      : `${subject} could not be read and ${one ? 'was' : 'were'} left out`
     issues.push({
       code: 'SKIPPED_ROWS',
       id: 'skipped-rows',
       severity: 'warning',
-      title: 'Rows Left Out',
+      title: partial ? 'Rows Not Fully Imported' : 'Rows Left Out',
       description: `${summary}: ` +
         skippedFiles.map(f => `"${f.filename}" (${describeSkippedRows(f.skippedRows ?? [], 5)})`).join('; ') + '. ' +
         (exempt
