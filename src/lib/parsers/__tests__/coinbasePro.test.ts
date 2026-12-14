@@ -284,6 +284,10 @@ describe('Coinbase Pro Parser', () => {
           size: '28.23', price: '0.01834', fee: '0.002588691', total: '-0.52032689', gbp_value: '145',
         }
         expect(normalizeCoinbaseProTransactions([row], 'f')).toHaveLength(2)
+        // 0.12 × 0.0123457 + 0.0000075 = 0.001488984 before rounding.
+        const small = { ...row, size: '0.12', price: '0.0123457', fee: '0.0000075', total: '-0.00148898' }
+        expect(normalizeCoinbaseProTransactions([small], 'f')).toHaveLength(2)
+        expect(normalizeCoinbaseProTransactions([{ ...small, total: '-0.00148148' }], 'f')).toEqual([])
       })
 
       it('should add warning note when gbp_value is missing', () => {

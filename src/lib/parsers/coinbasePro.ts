@@ -125,9 +125,10 @@ export function normalizeCoinbaseProTransactions(
     const beforeFee = side === 'BUY' ? total - (fee ?? 0) : total + (fee ?? 0)
     if (price > 0) {
       const expected = size * price
-      // Allow rounding to eight quote decimals, bounded for small trades.
-      // A tolerance large enough to hide the entire fee defeats this check.
-      const rounding = Math.min(1e-8, expected * 1e-6)
+      // Rounding to eight decimals changes the total by up to half a unit
+      // in the last place. Cap that allowance at 0.1% for tiny swaps, and
+      // reject differences of half the fee or more even within tolerance.
+      const rounding = Math.min(5e-9, expected * 0.001)
       const tolerance = Math.max(rounding, 4 * Number.EPSILON * expected)
       const difference = Math.abs(beforeFee - expected)
       if (!Number.isFinite(expected) || difference > tolerance || (fee && difference >= fee / 2)) {

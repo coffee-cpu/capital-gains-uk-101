@@ -1,7 +1,7 @@
+import { conflictingCoinbaseProFills } from '../utils/deduplication'
 import type { CGTCalculationResult, DataNotices, DisposalRecord } from '../types/cgt'
 import type { EnrichedTransaction } from '../types/transaction'
 import { BrokerType } from '../types/broker'
-import { conflictingCoinbaseProFills } from '../utils/deduplication'
 import { describeSkippedRows } from './import'
 import { groupBy } from './cgt/utils'
 import type { SplitRejectionReason } from './splits/splitDataSource'
