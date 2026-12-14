@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dividendLines, fxSourcesUsed, hasMissingFx, findReportDataIssues, poolBalancesAt, sa108Category, sa108Rows } from '../reportData'
+import { importWarnings, dividendLines, fxSourcesUsed, hasMissingFx, findReportDataIssues, poolBalancesAt, sa108Category, sa108Rows } from '../reportData'
 import type { DisposalRecord, Section104Pool, TaxYearSummary } from '../../../types/cgt'
 import type { EnrichedTransaction } from '../../../types/transaction'
 import { calculateCGT } from '../../cgt/engine'
@@ -42,6 +42,14 @@ function record(disposal: EnrichedTransaction, proceeds: number, cost: number): 
 }
 
 const summary2024 = { taxYear: '2024/25', startDate: '2024-04-06', endDate: '2025-04-05' } as TaxYearSummary
+
+it('warns about conflicting Coinbase Pro amounts without printing trade IDs', () => {
+  const first = tx({ source: 'Coinbase Pro', broker_transaction_id: 'LINK-ETH:17' })
+  const warnings = importWarnings([first, { ...first, id: 'new', fee: 1 }])
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]).toContain('counted twice')
+  expect(warnings[0]).not.toContain('LINK-ETH:17')
+})
 
 describe('sa108Category', () => {
   it('classifies options, Coinbase crypto and everything else as listed shares', () => {

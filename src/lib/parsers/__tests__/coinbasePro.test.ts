@@ -262,6 +262,30 @@ describe('Coinbase Pro Parser', () => {
         expect(normalizeCoinbaseProTransactions([{ ...row, total: '10', fee: '0' }], 'f')).toHaveLength(2)
       })
 
+      it.each([
+        ['BUY', '-10', '1', '10'],
+        ['SELL', '10', '1', '10'],
+        ['SELL', '11', '1', ''],
+        ['BUY', '-10', '0.000000001', '10'],
+        ['BUY', '-12', '0', '10'],
+      ])('rejects %s swap total %s inconsistent with fee %s before creating any legs', (side, total, fee, gbp_value) => {
+        const row = {
+          product: 'LINK-ETH', side, 'created at': '2024-07-11T11:00:00Z',
+          size: '10', price: '1', total, fee, gbp_value,
+        }
+        const skipped: SkippedRow[] = []
+        expect(normalizeCoinbaseProTransactions([row], 'f', skipped)).toEqual([])
+        expect(skipped).toEqual([{ row: 2, reason: expect.stringMatching(/total.*fee/) }])
+      })
+
+      it('allows small rounding differences in net quote units', () => {
+        const row = {
+          product: 'LINK-ETH', side: 'BUY', 'created at': '2024-07-11T11:00:00Z',
+          size: '28.23', price: '0.01834', fee: '0.002588691', total: '-0.52032689', gbp_value: '145',
+        }
+        expect(normalizeCoinbaseProTransactions([row], 'f')).toHaveLength(2)
+      })
+
       it('should add warning note when gbp_value is missing', () => {
         const rows: RawCSVRow[] = [
           {

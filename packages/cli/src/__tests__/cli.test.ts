@@ -352,6 +352,26 @@ describe('cgt-visualiser CLI', () => {
       }
     })
 
+    it('fails strict mode when overlapping Coinbase Pro fills use conflicting valuations', async () => {
+      const files = ['10', '11'].map(rate => {
+        const file = join(tmp, 'rate-' + rate + '.csv')
+        writeFileSync(file, [
+          'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit,gbp_value',
+          'default,17,LINK-ETH,SELL,2024-07-11T11:00:00Z,10,LINK,1,1,9,ETH,' + rate,
+        ].join('\n'))
+        return file
+      })
+      const start = join(tmp, 'holdings.csv')
+      writeFileSync(start, [
+        'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit',
+        'default,1,LINK-GBP,BUY,2024-05-01T11:00:00Z,20,LINK,5,0,-100,GBP',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', start, ...files, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings).toMatchObject([{ code: 'COINBASE_PRO_FILL_CONFLICT', details: ['LINK-ETH:17'] }])
+    })
+
     it('warns when rows repeated across overlapping files are counted once', async () => {
       const header = 'date,type,symbol,currency,quantity,price,total,fee\n'
       const buy = '2024-05-01,BUY,VOD,GBP,100,1.00,100,0\n'

@@ -122,12 +122,26 @@ export function normalizeCoinbaseProTransactions(
       skippedRows?.push({ row: index + 2, reason: 'gbp_value must be positive when supplied' })
       continue
     }
+    const beforeFee = side === 'BUY' ? total - (fee ?? 0) : total + (fee ?? 0)
+    if (price > 0) {
+      const expected = size * price
+      // Allow rounding to eight quote decimals, bounded for small trades.
+      // A tolerance large enough to hide the entire fee defeats this check.
+      const rounding = Math.min(1e-8, expected * 1e-6)
+      const tolerance = Math.max(rounding, 4 * Number.EPSILON * expected)
+      const difference = Math.abs(beforeFee - expected)
+      if (!Number.isFinite(expected) || difference > tolerance || (fee && difference >= fee / 2)) {
+        skippedRows?.push({ row: index + 2, reason: 'swap total must match size × price including the fee (add on BUY, subtract on SELL)' })
+        continue
+      }
+    }
+
     // The exported total already includes the fee. Reconstruct the amount
     // traded before the fee, then apportion its GBP cost equally between
     // disposal and acquisition (HMRC CRYPTO22150). Without a GBP rate we
     // retain the original unpriced entries and their FX warning.
     const feeUnits = rate === undefined ? 0 : fee ?? 0
-    const traded = side === 'BUY' ? total - feeUnits : total + feeUnits
+    const traded = rate === undefined ? total : beforeFee
     const gross = rate === undefined ? total : traded * rate
     const basePrice = rate === undefined ? price : gross / size
     const feeValue = feeUnits * (rate ?? 0)

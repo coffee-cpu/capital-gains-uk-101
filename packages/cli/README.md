@@ -37,7 +37,7 @@ Exit codes: `0` success, `1` usage error, `2` a file couldn't be read or recogni
 
 ## Supported brokers
 
-For Coinbase Pro crypto swaps, supply `gbp_value` as the GBP price of one unit of the quote token. The calculator treats `total` as the net change in quote units and shares the fee equally between the disposal and the acquisition ([HMRC CRYPTO22150](https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22150)). If the fee comes out of the tokens received, a further sale records those tokens at market value ([HMRC CRYPTO22280](https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22280)). Recreate any older converted CSVs from the original fills.
+For Coinbase Pro crypto swaps, supply `gbp_value` as the GBP price of one unit of the quote token. The calculator treats `total` as the net change in quote units and shares the fee equally between the disposal and the acquisition ([HMRC CRYPTO22150](https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22150)). If the fee comes out of the tokens received, a further sale records those tokens at market value ([HMRC CRYPTO22280](https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22280)). For a positive price, the absolute `total` must match `size × price` plus the fee on BUY or minus the fee on SELL, allowing for rounding. Recreate any older converted CSVs from the original fills.
 
 The supported brokers are Charles Schwab (including Equity Awards), Interactive Brokers, Trading 212, Freetrade, EquatePlus, Revolut, Coinbase and Coinbase Pro, plus a Generic CSV format for anything else. Run `cgt-visualiser brokers` for export instructions.
 
