@@ -61,7 +61,7 @@ export function transactionHistoryRows(
       !tx.ignored &&
       ((tx.date <= taxYearSummary.endDate && (scope === 'all' || tx.date >= taxYearSummary.startDate)) ||
         laterMatched.has(tx.id)) &&
-      transactionTableCells(tx) !== null
+      !isEmptyCashRow(tx)
     )
     .sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol))
 }
@@ -91,6 +91,11 @@ const CASH_ONLY_TYPES = new Set(['DIVIDEND', 'INTEREST', 'TAX', 'TAX_ON_DIVIDEND
 /** For money: under half a penny rounds to £0.00 */
 const isZero = (value: number | null | undefined) => value == null || Math.abs(value) < 0.005
 
+// The export menu counts rows without formatting amounts for every transaction.
+function isEmptyCashRow(tx: EnrichedTransaction): boolean {
+  return CASH_ONLY_TYPES.has(tx.type) && isZero(tx.total) && isZero(tx.fee)
+}
+
 /**
  * The cells of one row in the transaction history table, or null for a cash row
  * with nothing to show (a £0.00 amount and no fee, such as a £0.00 tax line).
@@ -111,7 +116,7 @@ export function transactionTableCells(tx: EnrichedTransaction): {
 } | null {
   const cashOnly = CASH_ONLY_TYPES.has(tx.type)
   // The broker's own amounts, so a row whose GBP value is missing (no FX rate) is kept
-  if (cashOnly && isZero(tx.total) && isZero(tx.fee)) return null
+  if (isEmptyCashRow(tx)) return null
   // Quantities are compared exactly: 0.001 BTC is not zero
   const quantity = !cashOnly && tx.quantity ? Math.abs(tx.quantity) : null
   const cells = {

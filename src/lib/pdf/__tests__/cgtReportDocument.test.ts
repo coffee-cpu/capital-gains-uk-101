@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { acquisitionLinesByDay } from '../cgtReportDocument'
+import { acquisitionLinesByDay } from '../disposalDetails'
 import {
   formatFxRate,
   formatOriginalAmount,
