@@ -1,20 +1,61 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { ExampleReport } from './components/ExampleReport'
 import { CSVImporter } from './components/CSVImporter'
 import { TransactionList } from './components/TransactionList'
 import { TaxYearSummary } from './components/TaxYearSummary'
 import { Dashboard } from './components/Dashboard'
-import { About } from './components/About'
 import { Footer } from './components/Footer'
 import { Sidebar } from './components/Sidebar'
 import { FlowGuide } from './components/FlowGuide'
-import { HelpPanel } from './components/HelpPanel'
 import { SessionResumeDialog } from './components/SessionResumeDialog'
 import { IssuesPanel } from './components/IssuesPanel'
 import { MobileHeader } from './components/MobileHeader'
 import { useTransactionStore } from './stores/transactionStore'
+import { useHelpPanelStore } from './stores/helpPanelStore'
 import { useSettingsStore } from './stores/settingsStore'
 import { db, clearAllData, removeSampleData } from './lib/db'
+
+const About = lazy(() => import('./components/About')
+  .then(({ About }) => ({ default: About }))
+  .catch(() => ({ default: AboutUnavailable })))
+
+const HelpPanel = lazy(() => import('./components/HelpPanel')
+  .then(({ HelpPanel }) => ({ default: HelpPanel }))
+  .catch(() => ({ default: HelpUnavailable })))
+
+function AboutUnavailable() {
+  return (
+    <main role="alert" className="p-8">
+      Could not load the About page. Reload to try again.{' '}
+      <a className="underline" href="#">Back to calculator</a>
+    </main>
+  )
+}
+
+function HelpUnavailable() {
+  const isOpen = useHelpPanelStore((state) => state.isOpen)
+  if (!isOpen) return null
+  return (
+    <div role="alert" className="fixed right-4 top-4 z-40 rounded bg-white p-4 shadow-lg">
+      Could not load help. Reload to try again.{' '}
+      <button className="underline" onClick={() => useHelpPanelStore.getState().setOpen(false)}>Dismiss</button>
+    </div>
+  )
+}
+
+function OnDemandHelp() {
+  const isOpen = useHelpPanelStore((state) => state.isOpen)
+  // Keep the panel mounted after first use so reopening the same topic keeps its tab.
+  const [hasOpened, setHasOpened] = useState(isOpen)
+  if (!hasOpened && !isOpen) return null
+  if (!hasOpened) setHasOpened(true)
+
+  return (
+    <Suspense fallback={isOpen && <p role="status" className="fixed right-4 top-4 z-40 bg-white p-4">Loading help…</p>}>
+      <HelpPanel />
+    </Suspense>
+  )
+}
 
 function App() {
   const [currentPage, setCurrentPage] = useState<'calculator' | 'about'>('calculator')
@@ -97,7 +138,9 @@ function App() {
         <Sidebar currentPage="about" isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
         <div className="flex-1 overflow-auto relative">
           <MobileHeader onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} />
-          <About />
+          <Suspense fallback={<p role="status" className="p-8">Loading About page…</p>}>
+            <About />
+          </Suspense>
         </div>
       </div>
     )
@@ -142,7 +185,7 @@ function App() {
       </div>
 
       {/* Help Panel (sticky sidebar on desktop, overlay on mobile) */}
-      <HelpPanel />
+      <OnDemandHelp />
 
       {/* Session resume dialog */}
       {showSessionDialog && (
