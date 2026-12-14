@@ -1,4 +1,3 @@
-import { COMMUNITY_SPLIT_SOURCE } from '../types/broker'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTransactionStore, selectTransactions } from '../stores/transactionStore'
 import { useMediaQuery } from '../hooks/useMediaQuery'
@@ -8,33 +7,9 @@ import { IssuePointer } from './IssuePointer'
 import { FXSourceSelector } from './FXSourceSelector'
 import { AutoSplitsToggle } from './AutoSplitsToggle'
 import { exportTransactionsToCSV, genericCSVExportProblem } from '../utils/csvExport'
-import type { HelpContext } from '../utils/helpContent'
-import { isAcquisition, isDisposal, getUnitLabel } from '../lib/cgt/utils'
-import { buildBadgeIndex, buildCGTBadges } from '../lib/cgtBadges'
+import { prepareTransactionRows } from '../lib/transactionRows'
+import { TransactionCard, TransactionTableRows } from './TransactionRows'
 import { useTransactionFilterStore } from '../stores/transactionFilterStore'
-import { formatQuantity } from '../utils/quantity'
-import { formatGbp } from '../utils/currency'
-import { feeCurrency } from '../lib/currencies'
-
-// Helper to get currency symbol
-function getCurrencySymbol(currency: string): string {
-  const symbols: Record<string, string> = {
-    'GBP': '£',
-    'USD': '$',
-    'EUR': '€',
-    'JPY': '¥',
-    'CHF': 'CHF ',
-    'CAD': 'CA$',
-    'AUD': 'A$',
-  }
-  return symbols[currency] || currency + ' '
-}
-
-// Original-currency amount with thousands separators, matching the GBP columns: 11844.4 → "$11,844.40"
-function formatAmount(value: number, currency: string): string {
-  const formatted = Math.abs(value).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return `${value < 0 ? '-' : ''}${getCurrencySymbol(currency)}${formatted}`
-}
 
 /** Chevron over a filter <select> with appearance-none, as on the tax year selector */
 function SelectChevron() {
@@ -46,21 +21,6 @@ function SelectChevron() {
     </div>
   )
 }
-
-// Helper to format date for FX tooltip based on source type
-function formatFxDate(date: string, fxSource: string): string {
-  if (fxSource.includes('Annual')) {
-    // Yearly average - show just the year
-    return date.substring(0, 4)
-  } else if (fxSource.includes('European Central Bank') || fxSource.includes('Daily')) {
-    // Daily spot rates - show full date
-    return date
-  }
-  // Monthly rates - show year-month
-  return date.substring(0, 7)
-}
-
-type EnrichedRow = ReturnType<typeof selectTransactions>[number]
 
 // The type filter's groups. Tax withheld on dividends and interest goes with income
 const TYPE_GROUPS = {
@@ -78,88 +38,6 @@ const TYPE_GROUPS = {
 } as const
 type TypeGroup = keyof typeof TYPE_GROUPS
 
-function fxTooltip(tx: EnrichedRow): string {
-  return `FX Rate: ${tx.fx_rate?.toFixed(4) ?? '—'} ${tx.currency}/GBP (${tx.fx_source} - ${formatFxDate(tx.date, tx.fx_source)})`
-}
-
-function typeBadgeClass(type: string): string {
-  return (
-    type === 'BUY' ? 'bg-green-100 text-green-800' :
-    type === 'SELL' ? 'bg-red-100 text-red-800' :
-    type === 'OPTIONS_BUY_TO_OPEN' ? 'bg-green-100 text-green-800' :
-    type === 'OPTIONS_BUY_TO_CLOSE' ? 'bg-green-100 text-green-800' :
-    type === 'OPTIONS_SELL_TO_OPEN' ? 'bg-red-100 text-red-800' :
-    type === 'OPTIONS_SELL_TO_CLOSE' ? 'bg-red-100 text-red-800' :
-    type === 'OPTIONS_ASSIGNED' ? 'bg-red-100 text-red-800' :
-    type === 'OPTIONS_EXPIRED' ? 'bg-gray-100 text-gray-800' :
-    type === 'OPTIONS_STOCK_SPLIT' ? 'bg-indigo-100 text-indigo-800' :
-    type === 'DIVIDEND' ? 'bg-brand-100 text-brand-800' :
-    type === 'INTEREST' ? 'bg-purple-100 text-purple-800' :
-    type === 'TAX' ? 'bg-yellow-100 text-yellow-800' :
-    type === 'TRANSFER' ? 'bg-orange-100 text-orange-800' :
-    type === 'STOCK_SPLIT' ? 'bg-indigo-100 text-indigo-800 cursor-pointer hover:ring-2 hover:ring-offset-1 hover:ring-indigo-400 transition-all' :
-    type === 'UNKNOWN' ? 'bg-amber-100 text-amber-800' :
-    'bg-gray-100 text-gray-800'
-  )
-}
-
-/** A GBP figure (hover or tap it for the rate), "Error" when conversion failed, or "Missing" */
-function GbpAmount({ tx, gbp, isIncomplete, showRate = true }: {
-  tx: EnrichedRow
-  gbp: number | null | undefined
-  isIncomplete: boolean
-  /** False when the amount wasn't converted at the row's rate (e.g. a fee charged in GBP on a USD trade) */
-  showRate?: boolean
-}) {
-  if (tx.fx_error) return <span className="text-red-600 font-medium">Error</span>
-  if (gbp != null) {
-    return showRate && tx.currency !== 'GBP' ? (
-      <Tooltip content={fxTooltip(tx)}>
-        <span className="cursor-help border-b border-dotted border-gray-400">{formatGbp(gbp)}</span>
-      </Tooltip>
-    ) : (
-      <span>{formatGbp(gbp)}</span>
-    )
-  }
-  if (isIncomplete) return <span className="text-yellow-600 font-medium">Missing</span>
-  return <span>—</span>
-}
-
-/**
- * A money column: the GBP figure, with the broker's own amount underneath in
- * grey for a row in another currency. Hovering the GBP figure shows the rate.
- */
-function MoneyCell({ tx, gbp, original, currency = tx.currency, hideZero = false, isIncomplete, children }: {
-  tx: EnrichedRow
-  gbp: number | null | undefined
-  original: number | null
-  /** The original amount's currency, when it isn't the row's (e.g. a fee charged in GBP on a USD trade) */
-  currency?: string
-  hideZero?: boolean
-  isIncomplete: boolean
-  children?: React.ReactNode
-}) {
-  const isEmpty = (value: number | null | undefined) => value == null || (hideZero && value === 0)
-  if (isEmpty(gbp) && isEmpty(original) && !(isIncomplete && original == null && !hideZero)) {
-    return <span>—</span>
-  }
-  const foreign = currency.toUpperCase() !== 'GBP'
-  // The row's rate is only the one used when the amount is in the row's currency
-  const showRate = currency.toUpperCase() === tx.currency.toUpperCase()
-  const main = <GbpAmount tx={tx} gbp={isEmpty(gbp) ? null : gbp} isIncomplete={isIncomplete} showRate={showRate} />
-  return (
-    <div>
-      <div className="flex items-center gap-2">
-        {main}
-        {children}
-      </div>
-      {foreign && !isEmpty(original) && (
-        <div className="text-xs text-gray-500">{formatAmount(original!, currency)}</div>
-      )}
-    </div>
-  )
-}
-
 export function TransactionList() {
   const transactions = useTransactionStore(selectTransactions)
   const exportProblem = useMemo(() => genericCSVExportProblem(transactions), [transactions])
@@ -167,7 +45,6 @@ export function TransactionList() {
   const cgtResults = useTransactionStore((state) => state.cgtResults)
   const toggleHelpPanelWithContext = useHelpPanelStore((state) => state.toggleWithContext)
   const [showFxInfo, setShowFxInfo] = useState(false)
-  const [hoveredMatchGroup, setHoveredMatchGroup] = useState<string | null>(null)
   const filterMode = useTransactionFilterStore((state) => state.filterMode)
   const setFilterMode = useTransactionFilterStore((state) => state.setFilterMode)
   const search = useTransactionFilterStore((state) => state.search)
@@ -199,42 +76,9 @@ export function TransactionList() {
     }
   }, [transactions.length, isLoading, isWide])
 
-  // Lookups for each row's CGT badges, built once per calculation
-  const badgeIndex = useMemo(
-    () => buildBadgeIndex(cgtResults?.disposals ?? [], cgtResults?.section104Pools ?? new Map()),
+  const { rows, taxYears, attentionCount, fxErrorCount, hasForeign } = useMemo(
+    () => prepareTransactionRows(cgtResults),
     [cgtResults]
-  )
-
-  // Badge click: toggle the help panel on that rule
-  const handleBadgeClick = (e: React.MouseEvent, context: HelpContext) => {
-    e.stopPropagation() // Prevent click from bubbling to document (which would close the panel)
-    toggleHelpPanelWithContext(context)
-  }
-
-  // Sort transactions by date (oldest first)
-  const sortedTransactions = [...transactions].sort((a, b) => {
-    return new Date(a.date).getTime() - new Date(b.date).getTime()
-  })
-
-  // A transaction "needs attention" if it is missing required data (e.g. Schwab
-  // Stock Plan Activity without price), failed FX conversion, or is a disposal
-  // that the CGT engine could not fully match to acquisitions (incomplete
-  // disposal). The filter below lets users jump straight to these rows instead
-  // of scrolling. The disposal set mirrors the Issues panel (useIssues), which
-  // flags disposals where `isIncomplete` is true.
-  const incompleteDisposalIds = useMemo(
-    () => new Set(cgtResults?.disposals.filter(d => d.isIncomplete).map(d => d.disposal.id)),
-    [cgtResults]
-  )
-  // Issues whose rows this flags set Issue.flaggedInTable (useIssues.ts), so keep the two in step
-  const needsAttention = (tx: typeof transactions[number]) =>
-    Boolean(tx.incomplete || tx.fx_error || incompleteDisposalIds.has(tx.id))
-  const attentionCount = transactions.filter(needsAttention).length
-
-  // Tax years with transactions, newest first, for the year filter
-  const taxYears = useMemo(
-    () => [...new Set(transactions.map(tx => tx.tax_year).filter(Boolean))].sort().reverse(),
-    [transactions]
   )
 
   // A chosen year that's gone from the data (e.g. after new imports) counts as all years
@@ -243,15 +87,15 @@ export function TransactionList() {
   // Apply the filters (all must match) to decide which rows to render
   const query = search.trim().toLowerCase()
   const isFiltered = filterMode === 'attention' || query !== '' || typeGroup !== 'all' || activeTaxYear !== 'all'
-  const visibleTransactions = sortedTransactions.filter(tx =>
-    (filterMode !== 'attention' || needsAttention(tx)) &&
+  const visibleRows = useMemo(() => rows.filter(({ tx, needsAttention }) =>
+    (filterMode !== 'attention' || needsAttention) &&
     (query === '' || (tx.symbol ?? '').toLowerCase().includes(query)) &&
     (typeGroup === 'all' || TYPE_GROUPS[typeGroup].matches(tx.type)) &&
     (activeTaxYear === 'all' || tx.tax_year === activeTaxYear)
-  )
-
-  const fxErrorCount = transactions.filter(tx => tx.fx_error).length
-
+  ), [rows, filterMode, query, typeGroup, activeTaxYear])
+  const emptyMessage = filterMode === 'attention' && query === '' && typeGroup === 'all' && activeTaxYear === 'all'
+    ? 'No transactions need attention.'
+    : 'No transactions match these filters.'
 
   if (isLoading) {
     return (
@@ -375,7 +219,7 @@ export function TransactionList() {
         </div>
         {isFiltered && (
           <p className="mt-2 text-sm text-gray-500" data-testid="filter-count">
-            Showing {visibleTransactions.length} of {transactions.length} ·{' '}
+            Showing {visibleRows.length} of {transactions.length} ·{' '}
             <button onClick={clearFilters} className="text-brand-700 underline hover:text-brand-800">
               Clear filters
             </button>
@@ -393,7 +237,7 @@ export function TransactionList() {
       )}
 
       {/* FX Rate Information - show if any non-GBP transactions (even if FX failed) */}
-      {transactions.some(tx => tx.currency !== 'GBP') && (
+      {hasForeign && (
         <div className="px-6 py-4 bg-brand-50 border-b border-brand-200">
           <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-4">
             <div className="flex flex-1">
@@ -465,106 +309,12 @@ export function TransactionList() {
       {/* Phones: one card per transaction instead of the wide table */}
       {!isWide && (
         <ul className="divide-y divide-gray-200" data-testid="transaction-cards">
-          {visibleTransactions.length === 0 && (
+          {visibleRows.length === 0 && (
             <li className="px-4 py-8 text-center text-sm text-gray-500">
-              {filterMode === 'attention' && query === '' && typeGroup === 'all' && activeTaxYear === 'all'
-                ? 'No transactions need attention.'
-                : 'No transactions match these filters.'}
+              {emptyMessage}
             </li>
           )}
-          {visibleTransactions.map(tx => {
-            const isIncomplete = !!(tx.incomplete && !tx.ignored)
-            const isRelevant = isAcquisition(tx) || isDisposal(tx)
-            const foreign = tx.currency !== 'GBP'
-            const cgtBadges = buildCGTBadges(tx, badgeIndex)
-            const hasSplit = tx.split_multiplier != null && tx.split_multiplier !== 1.0 && tx.split_adjusted_quantity != null
-            const background = tx.fx_error ? 'bg-red-50' : tx.ignored ? 'bg-gray-50' : isIncomplete ? 'bg-yellow-50' : ''
-            return (
-              <li key={tx.id} className={`px-4 py-3 text-sm ${background} ${!tx.fx_error && !tx.ignored && !isIncomplete && !isRelevant ? 'text-gray-500' : 'text-gray-900'}`}>
-                {/* An ignored row is faded, but not the line saying why */}
-                <div className={tx.ignored && !tx.fx_error ? 'opacity-40' : undefined}>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="font-medium break-words min-w-0">{tx.symbol || '—'}</span>
-                    <span className="shrink-0 text-right font-medium">
-                      <GbpAmount tx={tx} gbp={tx.value_gbp} isIncomplete={isIncomplete} />
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-3">
-                    <span className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="text-gray-600">{tx.date}</span>
-                      {tx.type === 'STOCK_SPLIT' ? (
-                        <button
-                          type="button"
-                          onClick={e => { e.stopPropagation(); toggleHelpPanelWithContext('stock-split') }}
-                          className={`inline-flex px-2 py-0.5 text-[11px] font-semibold rounded-full ${typeBadgeClass(tx.type)}`}
-                        >
-                          STOCK SPLIT
-                        </button>
-                      ) : (
-                        <span className={`inline-flex px-2 py-0.5 text-[11px] font-semibold rounded-full ${typeBadgeClass(tx.type)}`}>
-                          {tx.type.replace(/_/g, ' ')}
-                        </span>
-                      )}
-                      {tx.type === 'STOCK_SPLIT' && tx.ratio && <span className="text-xs text-gray-600 font-mono">{tx.ratio}</span>}
-                      {tx.type === 'STOCK_SPLIT' && tx.source === COMMUNITY_SPLIT_SOURCE && (
-                        <span className="text-xs text-teal-700">community data</span>
-                      )}
-                    </span>
-                    {foreign && tx.total != null && (
-                      <span className="shrink-0 text-xs text-gray-500">{formatAmount(tx.total, tx.currency)}</span>
-                    )}
-                  </div>
-                  {(tx.quantity != null || cgtBadges.length > 0) && (
-                    <div className="mt-1 flex items-center justify-between gap-3">
-                      <span className="min-w-0 text-gray-600">
-                        {tx.quantity != null && (
-                          <>
-                            {formatQuantity(tx.quantity)}
-                            {tx.price != null && (
-                              <>
-                                {' × '}
-                                <GbpAmount tx={tx} gbp={tx.price_gbp} isIncomplete={isIncomplete} />
-                                {foreign && <span className="text-xs text-gray-500"> ({formatAmount(tx.price, tx.currency)})</span>}
-                              </>
-                            )}
-                            {tx.price == null && isIncomplete && <span className="text-yellow-600 font-medium"> · price missing</span>}
-                            {tx.fee_gbp != null && tx.fee_gbp !== 0 && <> · fee {formatGbp(tx.fee_gbp)}</>}
-                            {hasSplit && (
-                              <span className="text-purple-700"> · {formatQuantity(tx.split_adjusted_quantity!)} after split</span>
-                            )}
-                          </>
-                        )}
-                      </span>
-                      {cgtBadges.length > 0 && (
-                        <span className="flex shrink-0 flex-wrap justify-end gap-1">
-                          {cgtBadges.map((badge, index) => (
-                            <button
-                              key={index}
-                              type="button"
-                              onClick={e => handleBadgeClick(e, badge.helpContext)}
-                              className={`inline-flex px-1.5 py-0.5 text-[10px] font-semibold rounded-full border whitespace-nowrap ${badge.className}`}
-                            >
-                              {badge.label}
-                            </button>
-                          ))}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {/* Why a row is flagged or greyed out: the table says this in tooltips */}
-                {tx.fx_error && <p className="mt-1 text-xs text-red-700">{tx.fx_error}</p>}
-                {tx.ignored && !tx.fx_error && (
-                  <p className="mt-1 text-xs text-gray-600">
-                    Ignored: Stock Plan Activity is incomplete. Import the Charles Schwab Equity Awards file for the full data.
-                  </p>
-                )}
-                {isIncomplete && !tx.fx_error && (
-                  <p className="mt-1 text-xs text-yellow-800">Missing price data: import the Equity Awards file for complete information.</p>
-                )}
-              </li>
-            )
-          })}
+          {visibleRows.map(row => <TransactionCard key={row.tx.id} row={row} />)}
         </ul>
       )}
 
@@ -622,228 +372,14 @@ export function TransactionList() {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {visibleTransactions.length === 0 && (
+              {visibleRows.length === 0 && (
                 <tr>
                   <td colSpan={9} className="px-3 py-8 text-center text-sm text-gray-500">
-                    {filterMode === 'attention' && query === '' && typeGroup === 'all' && activeTaxYear === 'all'
-                      ? 'No transactions need attention.'
-                      : 'No transactions match these filters.'}
+                    {emptyMessage}
                   </td>
                 </tr>
               )}
-              {visibleTransactions.map((tx) => {
-                // Determine if this transaction is relevant to CGT calculations
-                // BUY/SELL and options transactions directly affect capital gains
-                const isRelevant = isAcquisition(tx) || isDisposal(tx)
-                const isIncomplete = tx.incomplete && !tx.ignored
-                const isIgnored = tx.ignored
-                const hasFxError = !!tx.fx_error
-
-                // Get tooltip for non-relevant transaction types
-                const getNonRelevantTooltip = () => {
-                  if (tx.type === 'DIVIDEND') {
-                    return 'Dividend income is subject to Income Tax, not Capital Gains Tax. Report dividends on your Self Assessment tax return if they exceed the dividend allowance.'
-                  }
-                  if (tx.type === 'FEE' && tx.notes === 'Debit Interest') {
-                    return 'Margin interest charged by your broker. It is not deductible from interest income or capital gains for individuals, so it is not included in any calculation.'
-                  }
-                  if (tx.type === 'FEE') {
-                    return 'Fees are not directly included in CGT calculations. They may be deductible as an allowable cost when calculating gains/losses.'
-                  }
-                  if (tx.type === 'INTEREST') {
-                    return 'Interest income is subject to Income Tax, not Capital Gains Tax. Not included in CGT calculations.'
-                  }
-                  if (tx.type === 'TRANSFER') {
-                    return 'Transfers between accounts do not trigger capital gains events. Not included in CGT calculations.'
-                  }
-                  if (tx.type === 'TAX') {
-                    return 'Tax withholdings are recorded for completeness but do not affect CGT calculations directly.'
-                  }
-                  if (tx.type === 'STOCK_SPLIT') {
-                    return 'Stock splits are treated as share reorganisations under HMRC TCGA92/S127. This split adjusts all transactions for this stock before the split date to post-split quantities for CGT calculations. No disposal occurs.'
-                  }
-                  if (tx.type === 'UNKNOWN') {
-                    return 'This transaction type was not recognized by the parser. It is not included in CGT calculations. If you believe this should be supported, please create an issue at github.com/coffee-cpu/capital-gains-uk-101/issues'
-                  }
-                  return null
-                }
-
-                const nonRelevantTooltip = getNonRelevantTooltip()
-
-                const cgtBadges = buildCGTBadges(tx, badgeIndex)
-
-                // Check if this transaction is part of a match group
-                const matchGroups = tx.match_groups || []
-                const isHighlighted = matchGroups.includes(hoveredMatchGroup || '')
-                const shouldDim = hoveredMatchGroup && !isHighlighted
-
-                const rowClassName = hasFxError ? 'bg-red-50' :
-                                     isIgnored ? 'bg-gray-50 opacity-40' :
-                                     isIncomplete ? 'bg-yellow-50' :
-                                     isHighlighted ? 'bg-brand-100 ring-2 ring-brand-400' :
-                                     shouldDim ? 'opacity-30' :
-                                     (isRelevant ? '' : 'opacity-50')
-
-                return (
-                  <tr
-                    key={tx.id}
-                    className={`transition-all duration-150 ${rowClassName}`}
-                    onMouseEnter={() => matchGroups.length > 0 && setHoveredMatchGroup(matchGroups[0])}
-                    onMouseLeave={() => setHoveredMatchGroup(null)}
-                  >
-                    <td className={`px-3 py-4 text-sm sticky left-0 z-10 transition-all duration-150 ${
-                      hasFxError ? 'bg-red-100' :
-                      isIgnored ? 'bg-gray-100' :
-                      isIncomplete ? 'bg-yellow-100' :
-                      isHighlighted ? 'bg-brand-100' :
-                      'bg-brand-50'
-                    }`}>
-                      {cgtBadges.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {cgtBadges.map((badge, index) => (
-                            <Tooltip key={index} content={badge.title}>
-                              <span
-                                className={`inline-flex px-1.5 py-0.5 text-[10px] font-semibold rounded-full border whitespace-nowrap cursor-pointer hover:ring-2 hover:ring-offset-1 transition-all ${badge.className}`}
-                                onClick={(e) => handleBadgeClick(e, badge.helpContext)}
-                              >
-                                {badge.label}
-                              </span>
-                            </Tooltip>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {tx.date}
-                    </td>
-                    <td className="px-3 py-4 text-sm font-medium text-gray-900">
-                      {/* Option names wrap ("NVDA 02/23/2024 / 1080.00 C") so the table fits */}
-                      <div className="flex items-center gap-2 min-w-[7rem] max-w-[9rem]">
-                        {tx.symbol || '—'}
-                        {hasFxError && (
-                          <Tooltip content={tx.fx_error || 'FX rate error'}>
-                            <svg className="h-4 w-4 text-red-500" viewBox="0 0 20 20" fill="currentColor">
-                              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                            </svg>
-                          </Tooltip>
-                        )}
-                        {isIgnored && !hasFxError && (
-                          <Tooltip content="Ignored: Stock Plan Activity is incomplete. Upload Charles Schwab Equity Awards file for complete transaction data (see 'Supported formats & export guides' in the Import section).">
-                            <span className="inline-flex items-center cursor-help">
-                              <svg className="h-4 w-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
-                                <path fillRule="evenodd" d="M13.477 14.89A6 6 0 015.11 6.524l8.367 8.368zm1.414-1.414L6.524 5.11a6 6 0 018.367 8.367zM18 10a8 8 0 11-16 0 8 8 0 0116 0z" clipRule="evenodd" />
-                              </svg>
-                            </span>
-                          </Tooltip>
-                        )}
-                        {isIncomplete && !hasFxError && !isIgnored && (
-                          <Tooltip content="Missing price data - upload Equity Awards file for complete information">
-                            <svg className="h-4 w-4 text-yellow-500" viewBox="0 0 20 20" fill="currentColor">
-                              <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                            </svg>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${typeBadgeClass(tx.type)}                        }`}
-                          onClick={tx.type === 'STOCK_SPLIT' ? (e) => {
-                            e.stopPropagation()
-                            toggleHelpPanelWithContext('stock-split')
-                          } : undefined}
-                        >
-                          {tx.type.replace(/_/g, ' ')}
-                        </span>
-                        {tx.type === 'STOCK_SPLIT' && tx.ratio && (
-                          <span className="text-xs text-gray-600 font-mono">
-                            {tx.ratio}
-                          </span>
-                        )}
-                        {nonRelevantTooltip && (
-                          <Tooltip content={nonRelevantTooltip}>
-                            <svg className="h-4 w-4 text-gray-400 cursor-help" viewBox="0 0 20 20" fill="currentColor">
-                              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                            </svg>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {tx.quantity !== null ? (
-                        <div className="flex items-center gap-2">
-                          <span>{formatQuantity(tx.quantity)}</span>
-                          {tx.split_multiplier && tx.split_multiplier !== 1.0 && tx.split_adjusted_quantity != null && (() => {
-                            // Get split dates by looking up split transaction IDs
-                            const splitDates = tx.applied_splits
-                              ?.map(splitId => transactions.find(t => t.id === splitId)?.date)
-                              .filter(Boolean)
-                              .join(', ') || ''
-                            const splitCount = tx.applied_splits?.length || 0
-                            const splitText = splitCount === 1 ? 'split' : 'splits'
-                            const dateText = splitDates ? ` on ${splitDates}` : ''
-
-                            return (
-                              <Tooltip content={`Split-adjusted quantity: ${formatQuantity(tx.split_adjusted_quantity)} ${getUnitLabel(tx)} (${tx.split_multiplier}x multiplier from ${splitCount} ${splitText}${dateText})`}>
-                                <div className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded border border-purple-200 cursor-help">
-                                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                                  </svg>
-                                  <span className="font-mono">{tx.split_adjusted_quantity.toFixed(0)}</span>
-                                </div>
-                              </Tooltip>
-                            )
-                          })()}
-                        </div>
-                      ) : '—'}
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
-                      <MoneyCell tx={tx} gbp={tx.price_gbp} original={tx.price} isIncomplete={!!isIncomplete}>
-                        {tx.split_multiplier && tx.split_multiplier !== 1.0 && tx.split_adjusted_price != null && (() => {
-                          // Split-adjusted price, in GBP when converted, else in the broker's currency
-                          const adjusted = tx.split_adjusted_price_gbp != null
-                            ? formatGbp(tx.split_adjusted_price_gbp)
-                            : formatAmount(tx.split_adjusted_price, tx.currency)
-                          const originalNote = tx.currency !== 'GBP' && tx.split_adjusted_price_gbp != null
-                            ? ` (${formatAmount(tx.split_adjusted_price, tx.currency)})`
-                            : ''
-                          return (
-                            <Tooltip content={`Split-adjusted price: ${adjusted}${originalNote}/${getUnitLabel(tx, false)} (original price ÷ ${tx.split_multiplier})`}>
-                              <div className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded border border-purple-200 cursor-help">
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 17l-5-5m0 0l5-5m-5 5h12" />
-                                </svg>
-                                <span className="font-mono">{adjusted}</span>
-                              </div>
-                            </Tooltip>
-                          )
-                        })()}
-                      </MoneyCell>
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
-                      <MoneyCell tx={tx} gbp={tx.value_gbp} original={tx.total} isIncomplete={!!isIncomplete} />
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900">
-                      <MoneyCell tx={tx} gbp={tx.fee_gbp} original={tx.fee} currency={feeCurrency(tx)} hideZero isIncomplete={!!isIncomplete} />
-                    </td>
-                    <td className="px-3 py-4 text-sm text-gray-500">
-                      <div className="flex items-center gap-1.5">
-                        {tx.source}
-                        {tx.type === 'STOCK_SPLIT' && tx.source === COMMUNITY_SPLIT_SOURCE && (
-                          <Tooltip content="This stock split was fetched from community-maintained split data (coffee-cpu/stock-splits-data). It was not included in your broker CSV.">
-                            <span className="inline-flex px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-teal-100 text-teal-800 border border-teal-300">
-                              Community
-                            </span>
-                          </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
+              <TransactionTableRows rows={visibleRows} />
             </tbody>
           </table>
           </div>

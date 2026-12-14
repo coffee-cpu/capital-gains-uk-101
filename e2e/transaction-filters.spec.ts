@@ -40,6 +40,29 @@ test.describe('Transactions table', () => {
     await expect(page.getByLabel('Filter by type')).toHaveValue('all')
   })
 
+  test('keeps chronological order and highlights only the matching rows on hover', async ({ page }) => {
+    await page.goto('/')
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'matches.csv', mimeType: 'text/csv',
+      buffer: Buffer.from([
+        'date,type,symbol,currency,quantity,price,total,fee',
+        '2024-06-02,BUY,ABC,GBP,5,5,25,0',
+        '2024-06-01,SELL,ABC,GBP,5,6,30,0',
+        '2024-05-01,BUY,ABC,GBP,10,4,40,0',
+      ].join('\n')),
+    })
+    const rows = page.locator('#transactions tbody tr')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.locator('td:nth-child(2)')).toHaveText(['2024-05-01', '2024-06-01', '2024-06-02'])
+    await rows.nth(1).hover()
+    await expect(rows.first()).toHaveClass(/opacity-30/)
+    await expect(rows.nth(1)).toHaveClass(/ring-brand-400/)
+    await expect(rows.last()).toHaveClass(/ring-brand-400/)
+    await page.getByLabel('Search by symbol').hover()
+    await expect(rows.first()).not.toHaveClass(/opacity-30/)
+    await expect(rows.last()).not.toHaveClass(/ring-brand-400/)
+  })
+
   test('shows each amount in GBP with the broker amount underneath', async ({ page }) => {
     await loadSample(page)
     const buy = page.locator('#transactions tbody tr').filter({ hasText: '2024-01-15' })

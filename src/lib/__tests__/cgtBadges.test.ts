@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { prepareTransactionRows } from '../transactionRows'
 import { calculateCGT } from '../cgt/engine'
 import { buildBadgeIndex, buildCGTBadges } from '../cgtBadges'
 import { EnrichedTransaction } from '../../types/transaction'
@@ -67,5 +68,39 @@ describe('buildCGTBadges', () => {
   it('gives no badges to transactions that are neither acquisitions nor disposals', () => {
     const badges = badgesFor([tx('div', '2023-06-01', 'BUY', 1, 1, { type: 'DIVIDEND' })])
     expect(badges('div')).toEqual([])
+  })
+})
+
+describe('prepareTransactionRows', () => {
+  it('keeps the order of same-day fills and leaves the original transactions untouched', () => {
+    const result = calculateCGT([
+      tx('later', '2024-05-01', 'BUY', 1, 20),
+      tx('b', '2023-06-01', 'BUY', 2, 10),
+      tx('a', '2023-06-01', 'BUY', 3, 12),
+    ])
+    const { rows, taxYears } = prepareTransactionRows(result)
+    expect(rows.map(row => row.tx.id)).toEqual(['b', 'a', 'later'])
+    expect(result.transactions.map(t => t.id)).toEqual(['later', 'b', 'a'])
+    expect(taxYears).toEqual(['2024/25', '2023/24'])
+  })
+
+  it('flags a disposal with missing acquisitions even when the sale itself is complete', () => {
+    const result = calculateCGT([tx('sale', '2024-06-01', 'SELL', 5, 15)])
+    const { rows, attentionCount } = prepareTransactionRows(result)
+    expect(rows[0]).toMatchObject({ needsAttention: true, isIncomplete: false })
+    expect(rows[0].cgtBadges.map(b => b.kind)).toEqual(['INCOMPLETE'])
+    expect(attentionCount).toBe(1)
+  })
+
+  it('prioritises FX errors over ignored and incomplete states, counting each row once', () => {
+    const result = calculateCGT([
+      tx('vest', '2024-06-01', 'BUY', 1, 0, { incomplete: true, ignored: true }),
+      tx('fx', '2024-06-02', 'BUY', 1, 0, { incomplete: true, ignored: true, currency: 'USD', fx_error: 'Missing rate' }),
+      tx('missing', '2024-06-03', 'BUY', 1, 0, { incomplete: true }),
+      tx('ok', '2024-06-04', 'BUY', 10, 12),
+    ])
+    const display = prepareTransactionRows(result)
+    expect(display.rows.map(row => row.status)).toEqual(['ignored', 'fxError', 'incomplete', 'normal'])
+    expect(display).toMatchObject({ attentionCount: 3, fxErrorCount: 1, hasForeign: true })
   })
 })

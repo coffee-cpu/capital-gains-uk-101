@@ -37,8 +37,10 @@ test.describe('Incomplete Disposal Tracking', () => {
     await expect(foodRow).toBeVisible()
 
     // Check for the red Incomplete badge
-    const incompleteBadge = foodRow.locator('span.bg-red-100.text-red-800').filter({ hasText: 'Incomplete' })
+    const incompleteBadge = foodRow.getByRole('button', { name: 'Incomplete', exact: true })
     await expect(incompleteBadge).toBeVisible()
+    await expect(incompleteBadge).toHaveClass(/bg-red-100/)
+    await expect(incompleteBadge).toHaveClass(/text-red-800/)
   })
 
   test('should show Incomplete badge for GlobalBank disposal in transaction list', async ({ page }) => {
