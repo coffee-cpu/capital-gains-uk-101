@@ -307,6 +307,13 @@ describe('normalizeSchwabEquityAwardsTransactions - row grouping', () => {
     'Date': date, 'Action': action, 'Symbol': 'AAPL', 'Description': action, 'Quantity': '', 'Amount': '$12.00',
   })
 
+  it('does not create a purchase when all shares were withheld and none were deposited', () => {
+    const skipped: SkippedRow[] = []
+    const rows = [lapse('08/15/2024', '10'), lapseDetail('150', '10', '0', '1500')]
+    expect(normalizeSchwabEquityAwardsTransactions(rows, 'f', skipped)).toEqual([])
+    expect(skipped).toEqual([])
+  })
+
   it('keeps every vest when a row without detail rows sits between them', () => {
     const result = normalizeSchwabEquityAwardsTransactions([
       lapse('08/15/2024', '100'), lapseDetail('$150.00', '48', '52', '$7,200.00'),

@@ -38,12 +38,12 @@ function normalizeEquatePlusRow(row: RawCSVRow, fileId: string, rowIndex: number
     const status = row['Status']?.trim()
     const productType = row['Product type']?.trim()
 
-    // Only process executed transactions
-    if (status !== 'Executed') {
+    // Ignore unsupported orders before validating any of their fields.
+    if (status !== 'Executed') return null
+    if (orderType !== 'Sell at market price' && orderType !== 'Withhold-to-cover' && orderType !== 'Dividend') {
         return null
     }
 
-    // Parse date
     const date = parseEquatePlusDate(row['Date']?.trim())
     if (!date) {
         return `invalid date "${row['Date'] ?? ''}"`
@@ -54,12 +54,8 @@ function normalizeEquatePlusRow(row: RawCSVRow, fileId: string, rowIndex: number
         return parseSellTransaction(row, fileId, rowIndex, date)
     } else if (orderType === 'Withhold-to-cover') {
         return parseWithholdToCoverTransaction(row, fileId, rowIndex, date, productType)
-    } else if (orderType === 'Dividend') {
-        return parseDividendTransaction(row, fileId, rowIndex, date)
     }
-
-    // Skip unknown order types
-    return null
+    return parseDividendTransaction(row, fileId, rowIndex, date)
 }
 
 /**

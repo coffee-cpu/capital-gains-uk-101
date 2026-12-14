@@ -20,6 +20,14 @@ describe('EquatePlus Parser', () => {
             expect(skipped).toEqual([{ row: 3, reason: expect.any(String) }])
         })
 
+        it('only reports invalid dates for executed orders that are imported', () => {
+            const skipped: SkippedRow[] = []
+            const undated = { ...sale, Date: '' }
+            const rows = [{ ...undated, 'Order type': 'Transfer' }, { ...undated, Status: 'Cancelled' }, undated]
+            expect(normalizeEquatePlusTransactions(rows, 'f', skipped)).toEqual([])
+            expect(skipped).toEqual([{ row: 4, reason: expect.stringContaining('invalid date') }])
+        })
+
         it('distinguishes unreadable vests from rows with no shares deposited', () => {
             const skipped: SkippedRow[] = []
             const vest = { ...sale, 'Order type': 'Withhold-to-cover', 'Net units': '5' }
