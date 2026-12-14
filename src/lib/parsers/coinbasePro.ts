@@ -80,6 +80,8 @@ export function normalizeCoinbaseProTransactions(
 
   for (const [index, row] of rows.entries()) {
     if (row['side'] === 'side' && row['product'] === 'product') continue
+    // Blank spreadsheet lines can contain only commas and whitespace.
+    if (Object.values(row).every(value => !value?.trim())) continue
     const fill = readFill(row)
     if (fill.reason !== undefined) {
       skippedRows?.push({ row: index + 2, reason: fill.reason })

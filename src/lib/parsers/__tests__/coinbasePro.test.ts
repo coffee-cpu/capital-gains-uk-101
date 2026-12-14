@@ -593,6 +593,14 @@ describe('Coinbase Pro Parser', () => {
         size: '10', price: '10', total: '-100', fee: '0',
       }
 
+      it('ignores blank spreadsheet rows but reports an incomplete fill', () => {
+        const skipped: SkippedRow[] = []
+        const blank = { product: '', side: ' ', price: '' }
+        const rows = [fill, blank, { ...blank, size: '1' }]
+        expect(normalizeCoinbaseProTransactions(rows, 'f', skipped)).toHaveLength(1)
+        expect(skipped).toEqual([{ row: 4, reason: expect.stringContaining('side') }])
+      })
+
       it.each([
         ['side', 'SEL'], ['side', ''], ['product', '-GBP'], ['product', 'ETH-'],
         ['size', '0'], ['size', '10x'], ['price', '1O'], ['price', '-1'],
