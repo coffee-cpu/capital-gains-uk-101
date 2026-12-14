@@ -454,6 +454,22 @@ describe('Interactive Brokers Parser', () => {
       expect(result[1].type).toBe(TransactionType.BUY)
     })
 
+    it.each([
+      ['Quantity', '1O'], ['Quantity', '0'], ['Gross Amount ', '-1O0'],
+      ['Gross Amount ', ''], ['Commission', '-1O'],
+    ])('reports invalid %s "%s" before replay', (field, value) => {
+      const row = createIBRow({
+        Section: 'Transaction History', RowType: 'Data', Date: '2024-05-16',
+        'Transaction Type': 'Buy', Symbol: 'ABC', Quantity: '10', 'Gross Amount ': '-100',
+        Commission: '-', [field]: value,
+      })
+      const skipped: SkippedRow[] = []
+      expect(normalizeInteractiveBrokersTransactions([row], 'file', skipped)).toEqual([])
+      expect(skipped).toHaveLength(1)
+      expect(skipped[0].reason).toContain('Buy ABC on 2024-05-16')
+      expect(skipped[0].reason).toContain(field.trim())
+    })
+
     it('should skip rows with missing date or symbol', () => {
       const rows = [
         createIBRow({
@@ -486,9 +502,11 @@ describe('Interactive Brokers Parser', () => {
         }),
       ]
 
-      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file')
+      const skipped: SkippedRow[] = []
+      const result = normalizeInteractiveBrokersTransactions(rows, 'test-file', skipped)
 
       expect(result).toHaveLength(0)
+      expect(skipped.map(s => s.reason)).toEqual([expect.stringContaining('invalid date'), expect.stringContaining('no symbol')])
     })
 
     it('should handle other sections in CSV without processing them', () => {

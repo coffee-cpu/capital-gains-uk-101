@@ -3,6 +3,7 @@ import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
 import { CSVPreprocessor } from './fileUtils'
 import { parseISODate, parseNumber } from './parsingUtils'
+import { parseTradeNumber } from './tradeAmounts'
 
 /**
  * Raw-file preprocessor for Interactive Brokers' multi-section CSV format.
@@ -158,8 +159,8 @@ function parseIBOptionsSymbol(symbol: string): ParsedIBOptionsSymbol | null {
 /**
  * Parse gross amount from IB row (handles column name with trailing space)
  */
-function parseGrossAmount(row: RawCSVRow): number | null {
-  return parseNumber(row['Gross Amount '] || row['Gross Amount']) ?? null
+function parseGrossAmount(row: RawCSVRow, read: typeof parseTradeNumber = parseNumber): number | null {
+  return read(row['Gross Amount '] || row['Gross Amount']) ?? null
 }
 
 /**
@@ -196,7 +197,7 @@ function createBaseTransaction(
  *
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file
- * @param skippedRows If given, receives the bond trades that were left out
+ * @param skippedRows If given, receives excluded bond trades and invalid trades
  */
 export function normalizeInteractiveBrokersTransactions(
   rows: RawCSVRow[],
@@ -222,7 +223,11 @@ export function normalizeInteractiveBrokersTransactions(
       continue
     }
     const normalized = normalizeIBTransactionHistoryRow(row, fileId, rowIndex, baseCurrency)
-    if (normalized) {
+    if (!normalized) continue
+    if ('reason' in normalized) {
+      // Preprocessing removes sections and sorts trades, so identify the row by its contents.
+      skippedRows?.push(normalized)
+    } else {
       transactions.push(normalized)
       rowIndex++
     }
@@ -262,7 +267,7 @@ function normalizeIBTransactionHistoryRow(
   fileId: string,
   rowIndex: number,
   baseCurrency: string
-): GenericTransaction | null {
+): GenericTransaction | SkippedRow | null {
   const transactionType = row['Transaction Type']?.trim()
   if (!transactionType) {
     return null
@@ -275,6 +280,9 @@ function normalizeIBTransactionHistoryRow(
   // Parse date (format: YYYY-MM-DD)
   const date = parseISODate(dateStr)
   if (!date) {
+    if (transactionType === 'Buy' || transactionType === 'Sell') {
+      return { reason: `${transactionType} ${row['Symbol'] || ''} has an invalid date "${dateStr ?? ''}"` }
+    }
     return null
   }
 
@@ -378,20 +386,31 @@ function normalizeTradeRow(
   transactionType: string,
   date: string,
   description: string | undefined
-): GenericTransaction | null {
+): GenericTransaction | SkippedRow | null {
   const symbol = row['Symbol']?.trim()
-
+  const assignment = transactionType === 'Assignment'
   if (!symbol || symbol === '-') {
-    return null
+    return assignment ? null : { reason: `${transactionType} on ${date} has no symbol` }
   }
 
-  // Quantity can be negative for sells
-  // A zero quantity is no trade: treat it like a missing one
-  const rawQuantity = parseNumber(row['Quantity']) || null
-  const commission = Math.abs(parseNumber(row['Commission']) || 0)
+  // An assignment can lack quantity and proceeds. Keep it for the option
+  // replay, which reports incomplete assignment history separately.
+  const read = assignment ? parseNumber : parseTradeNumber
+  const rawQuantity = read(row['Quantity']) || null
+  const rawCommission = row['Commission']?.trim()
+  const parsedCommission = read(rawCommission)
+  const grossAmount = parseGrossAmount(row, read)
+  if (!assignment) {
+    const trade = `${transactionType} ${symbol} on ${date}`
+    if (rawQuantity === null) return { reason: `${trade} requires a non-zero Quantity` }
+    if (grossAmount === null) return { reason: `${trade} requires a valid Gross Amount` }
+    if (rawCommission && rawCommission !== '-' && parsedCommission === undefined) {
+      return { reason: `${trade} has an invalid Commission` }
+    }
+  }
+  const commission = Math.abs(parsedCommission ?? 0)
 
-  // In IB exports, Gross Amount is already in base currency. Derive price from it.
-  const grossAmount = parseGrossAmount(row)
+  // IB quantities can be negative for sells. Gross Amount is in the base currency.
   const total = grossAmount !== null ? Math.abs(grossAmount) : null
   const quantity = rawQuantity !== null ? Math.abs(rawQuantity) : null
   const price = total !== null && quantity !== null && quantity > 0 ? total / quantity : null
@@ -401,13 +420,9 @@ function normalizeTradeRow(
     const parsed = parseIBOptionsSymbol(symbol)
     if (!parsed) return null
 
-    // Guard against misclassification: Assignment has no quantity column in IB exports,
-    // but Buy/Sell rows with unparseable quantity would otherwise fall into the selling branch below
-    if (rawQuantity === null && transactionType !== 'Assignment') return null
-
     // Opening or closing depends on trades in other statements. Store only
     // the side and contract here. The pipeline replays the combined history.
-    const type = transactionType === 'Assignment' ? TransactionType.OPTIONS_ASSIGNED
+    const type = assignment ? TransactionType.OPTIONS_ASSIGNED
       : (rawQuantity ?? 0) > 0 ? TransactionType.BUY : TransactionType.SELL
 
     return {
@@ -418,7 +433,7 @@ function normalizeTradeRow(
       price,
       total,
       fee: commission || null,
-      notes: transactionType === 'Assignment' ? 'Options Assignment' : null,
+      notes: assignment ? 'Options Assignment' : null,
       underlying_symbol: parsed.underlying,
       option_type: parsed.optionType,
       strike_price: parsed.strikePrice,
@@ -435,7 +450,7 @@ function normalizeTradeRow(
     price,
     total,
     fee: commission || null,
-    notes: transactionType === 'Assignment' ? 'Options Assignment' : null,
+    notes: assignment ? 'Options Assignment' : null,
   }
 }
 
