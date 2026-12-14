@@ -2,7 +2,8 @@ import type { GenericTransaction } from '../../types/transaction'
 import { TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { BrokerType, type RawCSVRow } from '../../types/broker'
 import type { SkippedRow } from '../../types/brokerDefinition'
-import { parseISODate, parseNumber, extractCurrencyFromAmount } from './parsingUtils'
+import { parseRowAmounts } from './tradeAmounts'
+import { parseISODate, extractCurrencyFromAmount } from './parsingUtils'
 
 /**
  * Revolut CSV Parser
@@ -92,23 +93,25 @@ export function normalizeRevolutTransactions(
 
       const transactionType = mapTypeToTransactionType(type)
 
-      // Parse numeric fields
-      const quantity = parseNumber(row['Quantity'])
-      const pricePerShare = parseNumber(row['Price per share'])
-      const total = parseNumber(totalAmount)
+      const symbol = ticker?.trim() || ''
+      const amounts = parseRowAmounts(transactionType, symbol, {
+        quantity: row['Quantity'], price: row['Price per share'], total: totalAmount,
+      })
+      if (amounts.kind === 'invalid') {
+        skippedRows?.push({ row: index + 2, reason: amounts.reason })
+        return null
+      }
+      const { quantity, price, total } = amounts
 
       // A row with amounts needs a currency to convert them to GBP. A row
       // without (e.g. a stock split) uses GBP, which needs no exchange rate.
-      const hasAmounts = total !== undefined || pricePerShare !== undefined
+      const hasAmounts = total !== null || price !== null
       const currency = rowCurrency(row) ?? (hasAmounts ? null : 'GBP')
       if (!currency) {
         // +2: spreadsheet row number (rows are 1-based and the header is row 1)
         skippedRows?.push({ row: index + 2, reason: 'no currency in the Currency column or the amount' })
         return null
       }
-
-      // For transfers and fees, there's no ticker
-      const symbol = ticker?.trim() || ''
 
       const transaction: GenericTransaction = {
         id: `${fileId}-${index + 1}`,
@@ -117,10 +120,10 @@ export function normalizeRevolutTransactions(
         type: transactionType,
         symbol,
         name: null,
-        quantity: quantity ?? null,
-        price: pricePerShare ?? null,
+        quantity,
+        price,
         currency,
-        total: total ?? null,
+        total,
         fee: null, // Revolut doesn't separate fees in this format
         notes: type || null,
       }

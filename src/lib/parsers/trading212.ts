@@ -1,6 +1,7 @@
 import type { GenericTransaction } from '../../types/transaction'
 import { TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { BrokerType, type RawCSVRow } from '../../types/broker'
+import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
 import { parseISODate, parseNumber } from './parsingUtils'
 import type { SkippedRow } from '../../types/brokerDefinition'
 
@@ -79,13 +80,14 @@ const FEE_COLUMNS = ['Transaction fee', 'Stamp duty reserve tax', 'Currency conv
  *
  * Fees in more than one currency at once haven't been seen in an export.
  * They can't be added up without converting one, so the currencies are
- * returned as `mixed` and the caller skips the row.
+ * reported to the caller, which skips the row.
  */
-function rowFees(row: RawCSVRow, fallbackCurrency: string): { fee: number; currency: string } | { mixed: string[] } | null {
+function rowFees(row: RawCSVRow, fallbackCurrency: string, isTrade: boolean): { fee: number; currency: string } | string | null {
   const totalCurrency = row['Currency (Total)']?.trim().toUpperCase()
   const byCurrency = new Map<string, number>()
   for (const column of FEE_COLUMNS) {
-    let amount = parseNumber(row[column])
+    let amount = isTrade ? parseTradeNumber(row[column]) : parseNumber(row[column])
+    if (isTrade && row[column]?.trim() && amount === undefined) return `invalid ${column}`
     if (!amount) continue
     let currency = row[`Currency (${column})`]?.trim().toUpperCase() || totalCurrency || fallbackCurrency
     if (currency === 'GBX') {
@@ -94,7 +96,10 @@ function rowFees(row: RawCSVRow, fallbackCurrency: string): { fee: number; curre
     }
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + amount)
   }
-  if (byCurrency.size > 1) return { mixed: [...byCurrency.keys()] }
+  if (byCurrency.size > 1) {
+    return `fees in more than one currency (${[...byCurrency.keys()].join(' and ')}) aren't supported; ` +
+      'add this trade to a Generic CSV with the fee converted to one currency'
+  }
   const [entry] = byCurrency
   return entry ? { fee: entry[1], currency: entry[0] } : null
 }
@@ -171,37 +176,24 @@ export function normalizeTrading212Transactions(
 
       const type = mapActionToType(action)
 
-      // Parse numeric fields
-      const quantity = parseNumber(getRowValue(row, HEADER_LOOKUPS.quantity))
-      const price = parseNumber(getRowValue(row, HEADER_LOOKUPS.price))
-      const csvTotal = parseNumber(row['Total'])
+      const amounts = parseRowAmounts(type, ticker, {
+        quantity: getRowValue(row, HEADER_LOOKUPS.quantity),
+        price: getRowValue(row, HEADER_LOOKUPS.price),
+        total: row['Total'],
+      })
+      if (amounts.kind === 'invalid') {
+        skippedRows?.push({ row: index + 2, reason: amounts.reason })
+        return null
+      }
       const withholdingTax = parseNumber(getRowValue(row, HEADER_LOOKUPS.withholdingTax))
       const exchangeRate = parseNumber(row['Exchange rate'])
-
-      // Get currencies. Trading 212 quotes UK-listed securities in GBX
-      // (pence), which must be normalised to GBP before FX enrichment.
       const priceCurrency = getRowValue(row, HEADER_LOOKUPS.priceCurrency)
       const totalCurrency = row['Currency (Total)']
       const isPenceQuoted = priceCurrency?.toUpperCase() === 'GBX'
-      const normalizedPrice = isPenceQuoted && price !== undefined
-        ? price / 100
-        : price
-
-      const isTrade = type === 'BUY' || type === 'SELL'
-
-      // For BUY/SELL: Calculate total from price × quantity in the original currency
-      // For others (DIVIDEND, INTEREST, TRANSFER): Use the CSV total (already in correct currency)
-      let total: number | null
-      if (isTrade) {
-        // Calculate from price × quantity for buy/sell transactions
-        total = normalizedPrice !== undefined && normalizedPrice !== null &&
-                quantity !== undefined && quantity !== null
-          ? normalizedPrice * quantity
-          : null
-      } else {
-        // Use CSV total for non-trading transactions (dividends, interest, transfers)
-        total = csvTotal ?? null
-      }
+      const divisor = isPenceQuoted ? 100 : 1
+      const normalizedPrice = amounts.price === null ? null : amounts.price / divisor
+      const isTrade = amounts.kind === 'trade'
+      const total = isTrade ? (amounts.price / divisor) * amounts.quantity : amounts.total
 
       // GenericTransaction has a single `currency` field applied to price,
       // total, fee etc. alike during FX enrichment, so it must match
@@ -215,13 +207,9 @@ export function normalizeTrading212Transactions(
         ? (isPenceQuoted ? 'GBP' : priceCurrency || totalCurrency || 'GBP')
         : (totalCurrency || priceCurrency || 'GBP')
 
-      const fees = rowFees(row, currency)
-      if (fees && 'mixed' in fees) {
-        skippedRows?.push({
-          row: index + 2,
-          reason: `fees in more than one currency (${fees.mixed.join(' and ')}) aren't supported; ` +
-            'add this trade to a Generic CSV with the fee converted to one currency',
-        })
+      const fees = rowFees(row, currency, isTrade)
+      if (typeof fees === 'string') {
+        skippedRows?.push({ row: index + 2, reason: fees })
         return null
       }
 
@@ -233,8 +221,8 @@ export function normalizeTrading212Transactions(
         symbol: ticker || '',
         isin: row['ISIN']?.trim().toUpperCase() || null,
         name: name || null,
-        quantity: quantity ?? null,
-        price: normalizedPrice ?? null,
+        quantity: amounts.quantity,
+        price: normalizedPrice,
         currency,
         total,
         fee: fees?.fee ?? null,
