@@ -201,7 +201,9 @@ function removeSupersededStockPlanActivity(transactions: GenericTransaction[]): 
 
     const txDate = new Date(tx.date)
     return transactions.some(other => {
-      if (other.source !== BrokerType.SCHWAB_EQUITY_AWARDS) return false
+      // A transfer or a truncated vest marked UNKNOWN supplies no acquisition.
+      if (other.source !== BrokerType.SCHWAB_EQUITY_AWARDS || other.type !== 'BUY') return false
+      if (other.price == null || !other.quantity || other.ignored || other.incomplete) return false
       if (other.symbol !== tx.symbol) return false
 
       const otherDate = new Date(other.date)

@@ -1,19 +1,27 @@
 import { GenericTransaction, TransactionType } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
-import { parseCurrency } from './parsingUtils'
+import type { SkippedRow } from '../../types/brokerDefinition'
+import { parseCurrency, parseISODate } from './parsingUtils'
+import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
 
 /**
  * Normalize EquatePlus CSV rows to GenericTransaction format
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file (e.g. 'equateplus-abc123')
  */
-export function normalizeEquatePlusTransactions(rows: RawCSVRow[], fileId: string): GenericTransaction[] {
+export function normalizeEquatePlusTransactions(
+    rows: RawCSVRow[],
+    fileId: string,
+    skippedRows?: SkippedRow[]
+): GenericTransaction[] {
     const transactions: GenericTransaction[] = []
     let rowIndex = 1
 
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
         const normalized = normalizeEquatePlusRow(row, fileId, rowIndex)
-        if (normalized) {
+        if (typeof normalized === 'string') {
+            skippedRows?.push({ row: index + 2, reason: normalized })
+        } else if (normalized) {
             transactions.push(normalized)
             rowIndex++
         }
@@ -25,7 +33,7 @@ export function normalizeEquatePlusTransactions(rows: RawCSVRow[], fileId: strin
 /**
  * Normalize a single EquatePlus row
  */
-function normalizeEquatePlusRow(row: RawCSVRow, fileId: string, rowIndex: number): GenericTransaction | null {
+function normalizeEquatePlusRow(row: RawCSVRow, fileId: string, rowIndex: number): GenericTransaction | string | null {
     const orderType = row['Order type']?.trim()
     const status = row['Status']?.trim()
     const productType = row['Product type']?.trim()
@@ -38,7 +46,7 @@ function normalizeEquatePlusRow(row: RawCSVRow, fileId: string, rowIndex: number
     // Parse date
     const date = parseEquatePlusDate(row['Date']?.trim())
     if (!date) {
-        return null
+        return `invalid date "${row['Date'] ?? ''}"`
     }
 
     // Handle different transaction types based on "Order type"
@@ -62,13 +70,19 @@ function parseSellTransaction(
     fileId: string,
     rowIndex: number,
     date: string
-): GenericTransaction | null {
+): GenericTransaction | string | null {
     const instrument = row['Instrument']?.trim() || ''
     const symbol = extractSymbol(instrument)
-    const quantity = parseCurrency(row['Quantity'])
-    const executionPrice = parseCurrency(row['Execution price'])
-    const fees = parseCurrency(row['Fees']) || 0
-    const netProceeds = parseCurrency(row['Net proceeds'])
+    const amounts = parseRowAmounts('SELL', symbol, {
+        quantity: row['Quantity'],
+        price: row['Execution price'],
+        fee: row['Fees']?.trim() === '-' ? undefined : row['Fees'],
+        total: row['Net proceeds']?.trim() === '-' ? undefined : row['Net proceeds'],
+    })
+    if (amounts.kind === 'invalid') return amounts.reason
+    const { quantity, price: executionPrice, total: netProceeds } = amounts
+    const fees = amounts.fee ?? 0
+    if (fees < 0) return 'negative Fees on a sale'
     const orderRef = row['Order reference']?.trim()
 
     const notes = []
@@ -105,20 +119,20 @@ function parseWithholdToCoverTransaction(
     rowIndex: number,
     date: string,
     productType: string | undefined
-): GenericTransaction | null {
+): GenericTransaction | string | null {
     const instrument = row['Instrument']?.trim() || ''
     const symbol = extractSymbol(instrument)
-    const netUnits = parseCurrency(row['Net units'])
-    const executionPrice = parseCurrency(row['Execution price'])
-    const orderRef = row['Order reference']?.trim()
+    // A dash or no net shares means nothing was acquired.
+    const units = row['Net units']?.trim()
+    if (units === '-') return null
+    const netUnits = parseTradeNumber(units)
+    if (netUnits === undefined) return 'invalid Net units on a vest'
+    if (netUnits <= 0) return null
 
-    // If Net units is provided and positive, this is an acquisition (RSU vest)
-    // If Net units is 0 or negative, shares were withheld for taxes (not an acquisition we care about)
-    if (!netUnits || netUnits <= 0) {
-        // This is just shares withheld for taxes, not a real acquisition
-        // We can skip it or mark it as ignored
-        return null
-    }
+    if (!symbol) return 'missing Instrument on a vest'
+    const executionPrice = parseTradeNumber(row['Execution price'])
+    if (executionPrice === undefined || executionPrice < 0) return 'invalid Execution price on a vest'
+    const orderRef = row['Order reference']?.trim()
 
     const notes = []
     if (orderRef) notes.push(`Order ref: ${orderRef}`)
@@ -231,7 +245,7 @@ function parseEquatePlusDate(dateStr: string): string | null {
     if (!monthNum) return null
 
     const dayPadded = day.padStart(2, '0')
-    return `${year}-${monthNum}-${dayPadded}`
+    return parseISODate(`${year}-${monthNum}-${dayPadded}`)
 }
 
 

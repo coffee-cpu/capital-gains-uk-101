@@ -1,9 +1,36 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeEquatePlusTransactions } from '../equatePlus'
+import type { SkippedRow } from '../../../types/brokerDefinition'
 import { TransactionType } from '../../../types/transaction'
 
 describe('EquatePlus Parser', () => {
     describe('normalizeEquatePlusTransactions', () => {
+        const sale = {
+            Date: '11 May 2024', Status: 'Executed', Instrument: 'BP Ordinary Shares',
+            'Order type': 'Sell at market price', Quantity: '10', 'Execution price': '£10',
+        }
+
+        it.each([
+            ['Quantity', '-10'], ['Execution price', '£1O'], ['Net proceeds', '1OO'],
+            ['Fees', '£1O'], ['Date', '31 Feb 2024'], ['Instrument', ''],
+        ])('reports a malformed sale %s on the source row', (field, value) => {
+            const skipped: SkippedRow[] = []
+            const rows = [sale, { ...sale, [field]: value }, { ...sale, Status: 'Cancelled' }]
+            expect(normalizeEquatePlusTransactions(rows, 'f', skipped)).toHaveLength(1)
+            expect(skipped).toEqual([{ row: 3, reason: expect.any(String) }])
+        })
+
+        it('distinguishes unreadable vests from rows with no shares deposited', () => {
+            const skipped: SkippedRow[] = []
+            const vest = { ...sale, 'Order type': 'Withhold-to-cover', 'Net units': '5' }
+            const rows = [
+                { ...vest, 'Net units': '-' }, { ...vest, 'Net units': '0' },
+                { ...vest, 'Net units': '1O' }, { ...vest, 'Execution price': '' }, vest,
+            ]
+            expect(normalizeEquatePlusTransactions(rows, 'f', skipped)).toMatchObject([{ type: 'BUY', quantity: 5 }])
+            expect(skipped.map(s => s.row)).toEqual([4, 5])
+        })
+
         it('should normalize a SELL transaction', () => {
             const rows = [
                 {

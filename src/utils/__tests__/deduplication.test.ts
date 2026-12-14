@@ -111,6 +111,12 @@ describe('deduplicateTransactions', () => {
   })
 
   describe('Stock Plan Activity with price', () => {
+    it.each(['TRANSFER', 'UNKNOWN'] as const)('keeps a priced purchase when Equity Awards only has %s', type => {
+      const stock = createTransaction({ id: 'stock-1', notes: 'Stock Plan Activity' })
+      const other = createTransaction({ id: 'award-1', source: 'Charles Schwab Equity Awards', type })
+      expect(deduplicateTransactions([stock, other]).transactions).toEqual([stock, other])
+    })
+
     it('should remove Stock Plan Activity WITH price when Equity Awards exists', () => {
       const transactions: GenericTransaction[] = [
         createTransaction({

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeSchwabEquityAwardsTransactions } from '../schwabEquityAwards'
 import { TransactionType } from '../../../types/transaction'
+import type { SkippedRow } from '../../../types/brokerDefinition'
 import type { RawCSVRow } from '../../../types/broker'
 
 describe('normalizeSchwabEquityAwardsTransactions', () => {
@@ -330,6 +331,30 @@ describe('normalizeSchwabEquityAwardsTransactions - row grouping', () => {
     expect(vest.quantity).toBe(630)
     expect(vest.price).toBe(150)
     expect(vest.notes).toContain('1000 shares vested, 420 sold for taxes ($63000.00), 630 net shares deposited')
+  })
+
+  it.each([
+    ['FairMarketValuePrice', '$15O'], ['FairMarketValuePrice', ''], ['FairMarketValuePrice', '151'],
+    ['NetSharesDeposited', '3O'], ['NetSharesDeposited', '-30'], ['NetSharesDeposited', ''],
+  ])('reports bad %s "%s" without counting part of a vest', (field, value) => {
+    const skipped: SkippedRow[] = []
+    const result = normalizeSchwabEquityAwardsTransactions([
+      lapse('08/15/2024', '100'), lapseDetail('150', '20', '30', '0'),
+      { ...lapseDetail('150', '20', '30', '0'), [field]: value },
+      lapse('05/15/2024', '50'), lapseDetail('160', '24', '26', '0'),
+    ], 'f', skipped)
+    expect(result).toMatchObject([{ date: '2024-05-15', quantity: 26 }])
+    expect(skipped).toEqual([{ row: 2, reason: expect.stringContaining(field) }])
+  })
+
+  it('never adds details from an undated vest to the preceding purchase', () => {
+    const skipped: SkippedRow[] = []
+    const result = normalizeSchwabEquityAwardsTransactions([
+      lapse('08/15/2024', '100'), lapseDetail('150', '48', '52', '0'),
+      lapse('', '50'), lapseDetail('150', '24', '26', '0'),
+    ], 'f', skipped)
+    expect(result).toMatchObject([{ quantity: 52 }])
+    expect(skipped).toEqual([{ row: 4, reason: expect.stringContaining('date') }])
   })
 
   it('flags a vest with no detail rows instead of recording a 0-share purchase', () => {
