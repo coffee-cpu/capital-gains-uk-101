@@ -2,7 +2,8 @@ import type { GenericTransaction } from '../../types/transaction'
 import { TransactionType } from '../../types/transaction'
 import { BrokerType, type RawCSVRow } from '../../types/broker'
 import { isFiatCurrency } from '../currencies'
-import { parseCurrency, parseISODate } from './parsingUtils'
+import { parseISODate } from './parsingUtils'
+import { parseTradeNumber } from './tradeAmounts'
 import type { SkippedRow } from '../../types/brokerDefinition'
 
 /**
@@ -27,21 +28,33 @@ import type { SkippedRow } from '../../types/brokerDefinition'
  *   Total and fee are then calculated by multiplying with this price.
  */
 
-/**
- * Parse product trading pair into base and quote currencies
- * e.g., "XRP-GBP" -> { base: "XRP", quote: "GBP" }
- * e.g., "LINK-ETH" -> { base: "LINK", quote: "ETH" }
- */
-function parseProduct(product: string): { base: string; quote: string } | null {
-  if (!product) return null
+// Validate the whole fill before emitting either side of a crypto swap.
+function readFill(row: RawCSVRow) {
+  const side = row['side']?.trim().toUpperCase()
+  if (side !== 'BUY' && side !== 'SELL') return { reason: 'side must be BUY or SELL' }
 
-  const parts = product.split('-')
-  if (parts.length !== 2) return null
+  const [base, quote, extra] = (row['product'] ?? '').trim().toUpperCase().split('-')
+  if (!base || !quote || extra !== undefined || /\s/.test(base + quote) || base === quote) {
+    return { reason: 'invalid product pair' }
+  }
+  const date = parseISODate(row['created at'])
+  if (!date) return { reason: `invalid date "${row['created at'] ?? ''}"` }
+
+  const size = parseTradeNumber(row['size'])
+  const price = parseTradeNumber(row['price'])
+  const fee = parseTradeNumber(row['fee'])
+  const total = parseTradeNumber(row['total'])
+  if (size === undefined || size === 0) return { reason: 'size must be non-zero' }
+  if (price === undefined || price < 0) return { reason: 'price must be non-negative' }
+  if (row['fee']?.trim() && fee === undefined) return { reason: 'invalid fee' }
+  if (row['total']?.trim() && total === undefined) return { reason: 'invalid total' }
 
   return {
-    base: parts[0].toUpperCase(),
-    quote: parts[1].toUpperCase(),
-  }
+    side, base, quote, date, price,
+    size: Math.abs(size),
+    fee: fee === undefined ? null : Math.abs(fee),
+    total: total === undefined ? null : Math.abs(total),
+  } as const
 }
 
 /**
@@ -66,175 +79,78 @@ export function normalizeCoinbaseProTransactions(
   let transactionIndex = 1
 
   for (const [index, row] of rows.entries()) {
-    const product = row['product']
-    const side = row['side']
-    const timestamp = row['created at']
+    if (row['side'] === 'side' && row['product'] === 'product') continue
+    const fill = readFill(row)
+    if (fill.reason !== undefined) {
+      skippedRows?.push({ row: index + 2, reason: fill.reason })
+      continue
+    }
+    const { side, base, quote, date, size, price, total, fee } = fill
     const tradeId = row['trade id']?.trim()
-
-    // Skip rows without essential data
-    if (!product || !side || !timestamp) continue
-
-    // Skip header rows
-    if (side === 'side') continue
-
-    const productPair = parseProduct(product)
-    if (!productPair) {
-      console.warn(`Coinbase Pro: Could not parse product "${product}"`)
-      continue
+    const common = {
+      source: BrokerType.COINBASE_PRO,
+      broker_transaction_id: tradeId ? `${base}-${quote}:${tradeId}` : undefined,
+      date,
+      name: null,
     }
 
-    const { base, quote } = productPair
-
-    // Scope the fill ID to its market, including on the quote side of a swap.
-    const brokerId = tradeId ? `${base}-${quote}:${tradeId}` : undefined
-
-    // Parse numeric fields
-    const size = parseCurrency(row['size'])
-    const price = parseCurrency(row['price'])
-    const fee = parseCurrency(row['fee'])
-    const total = parseCurrency(row['total'])
-    const gbpValue = parseCurrency(row['gbp_value'])
-
-    // Date in YYYY-MM-DD format (skip rows with malformed timestamps)
-    const date = parseISODate(timestamp)
-    if (!date) {
-      // +2: spreadsheet row number (rows are 1-based and the header is row 1)
-      skippedRows?.push({ row: index + 2, reason: `invalid date "${timestamp}"` })
-      continue
-    }
-
-    // Determine if this is a fiat or crypto-to-crypto trade
-    const isFiatTrade = isFiatCurrency(quote)
-
-    if (isFiatTrade) {
-      // Simple fiat trade (e.g., XRP-GBP, BTC-GBP)
-      // Create a single BUY or SELL transaction
-      const type = side.toUpperCase() === 'BUY' ? TransactionType.BUY : TransactionType.SELL
-
-      const transaction: GenericTransaction = {
+    if (isFiatCurrency(quote)) {
+      transactions.push({
+        ...common,
         id: `${fileId}-${transactionIndex++}`,
-        source: BrokerType.COINBASE_PRO,
-        broker_transaction_id: brokerId,
-        date,
-        type,
+        type: side,
         symbol: base,
-        name: null,
-        quantity: size !== null ? Math.abs(size) : null,
-        price: price !== null ? Math.abs(price) : null,
+        quantity: size,
+        price,
         currency: quote,
-        total: total !== null ? Math.abs(total) : null,
-        fee: fee !== null ? Math.abs(fee) : null,
+        total,
+        fee,
         notes: tradeId ? `Trade ID: ${tradeId}` : null,
-      }
-
-      transactions.push(transaction)
-    } else {
-      // Crypto-to-crypto trade (e.g., LINK-ETH)
-      // Generate TWO transactions: SELL of quote + BUY of base
-
-      const isBuy = side.toUpperCase() === 'BUY'
-      const absTotal = total !== null ? Math.abs(total) : null // Amount of quote currency
-      const absFee = fee !== null ? Math.abs(fee) : null // Fee in quote currency
-      const absSize = size !== null ? Math.abs(size) : null // Amount of base currency
-
-      // gbp_value is the spot price of the QUOTE currency in GBP
-      // e.g., for LINK-ETH, gbp_value is the GBP price per ETH
-      const hasGbpValue = gbpValue !== null
-
-      // Calculate GBP totals by multiplying quote amounts with GBP spot price
-      const gbpTotal = hasGbpValue && absTotal !== null ? gbpValue * absTotal : null
-      const gbpFee = hasGbpValue && absFee !== null ? gbpValue * absFee : null
-
-      // Warning note for missing GBP value
-      const gbpWarning = !hasGbpValue
-        ? ' [⚠️ Add gbp_value column with GBP spot price of quote currency for accurate CGT calculation]'
-        : ''
-
-      if (isBuy) {
-        // User is BUYING base (LINK) by SELLING quote (ETH)
-        // 1. SELL transaction for quote currency (ETH being spent)
-        const sellTransaction: GenericTransaction = {
-          id: `${fileId}-${transactionIndex++}`,
-          source: BrokerType.COINBASE_PRO,
-          broker_transaction_id: brokerId,
-          date,
-          type: TransactionType.SELL,
-          symbol: quote,
-          name: null,
-          quantity: absTotal, // Amount of quote currency spent (e.g., 0.52 ETH)
-          price: hasGbpValue ? gbpValue : null, // GBP price per unit of quote currency
-          currency: hasGbpValue ? 'GBP' : quote,
-          total: gbpTotal ?? absTotal,
-          fee: gbpFee ?? absFee,
-          notes: `[Crypto-to-Crypto Disposal] Trade ID: ${tradeId}${gbpWarning}`,
-        }
-        transactions.push(sellTransaction)
-
-        // 2. BUY transaction for base currency (LINK being acquired)
-        // The GBP price per base unit = total GBP value / quantity of base
-        const gbpPricePerBase = gbpTotal !== null && absSize !== null && absSize > 0
-          ? gbpTotal / absSize
-          : null
-        const buyTransaction: GenericTransaction = {
-          id: `${fileId}-${transactionIndex++}`,
-          source: BrokerType.COINBASE_PRO,
-          broker_transaction_id: brokerId,
-          date,
-          type: TransactionType.BUY,
-          symbol: base,
-          name: null,
-          quantity: absSize, // Amount of base acquired (e.g., 28.23 LINK)
-          price: gbpPricePerBase ?? price, // GBP price per unit of base, or original crypto price
-          currency: hasGbpValue ? 'GBP' : quote,
-          total: gbpTotal ?? absTotal,
-          fee: 0, // Fee already accounted for in SELL
-          notes: `[Crypto-to-Crypto Acquisition] Trade ID: ${tradeId}${gbpWarning}`,
-        }
-        transactions.push(buyTransaction)
-      } else {
-        // User is SELLING base (LINK) to receive quote (ETH)
-        // The GBP price per base unit = total GBP value / quantity of base
-        const gbpPricePerBase = gbpTotal !== null && absSize !== null && absSize > 0
-          ? gbpTotal / absSize
-          : null
-
-        // 1. SELL transaction for base currency (LINK being sold)
-        const sellTransaction: GenericTransaction = {
-          id: `${fileId}-${transactionIndex++}`,
-          source: BrokerType.COINBASE_PRO,
-          broker_transaction_id: brokerId,
-          date,
-          type: TransactionType.SELL,
-          symbol: base,
-          name: null,
-          quantity: absSize, // Amount of base sold
-          price: gbpPricePerBase ?? price, // GBP price per unit of base
-          currency: hasGbpValue ? 'GBP' : quote,
-          total: gbpTotal ?? absTotal,
-          fee: gbpFee ?? absFee,
-          notes: `[Crypto-to-Crypto Disposal] Trade ID: ${tradeId}${gbpWarning}`,
-        }
-        transactions.push(sellTransaction)
-
-        // 2. BUY transaction for quote currency (ETH being acquired)
-        const buyTransaction: GenericTransaction = {
-          id: `${fileId}-${transactionIndex++}`,
-          source: BrokerType.COINBASE_PRO,
-          broker_transaction_id: brokerId,
-          date,
-          type: TransactionType.BUY,
-          symbol: quote,
-          name: null,
-          quantity: absTotal, // Amount of quote received
-          price: hasGbpValue ? gbpValue : 1, // GBP price per unit of quote currency
-          currency: hasGbpValue ? 'GBP' : quote,
-          total: gbpTotal ?? absTotal,
-          fee: 0, // Fee already accounted for in SELL
-          notes: `[Crypto-to-Crypto Acquisition] Trade ID: ${tradeId}${gbpWarning}`,
-        }
-        transactions.push(buyTransaction)
-      }
+      })
+      continue
     }
+
+    // For a swap, total is the number of quote units exchanged. A missing
+    // GBP rate keeps both legs in the quote currency for the FX warning.
+    if (!total) {
+      skippedRows?.push({ row: index + 2, reason: 'a crypto swap requires a non-zero total' })
+      continue
+    }
+    const rate = parseTradeNumber(row['gbp_value'])
+    if (row['gbp_value']?.trim() && (rate === undefined || rate <= 0)) {
+      skippedRows?.push({ row: index + 2, reason: 'gbp_value must be positive when supplied' })
+      continue
+    }
+    const value = rate === undefined ? total : total * rate
+    const basePrice = rate === undefined ? price : value / size
+    const saleFee = fee === null || rate === undefined ? fee : fee * rate
+    if (!Number.isFinite(value) || !Number.isFinite(basePrice) || !Number.isFinite(saleFee ?? 0) ||
+        value === 0 || (rate !== undefined && basePrice === 0)) {
+      skippedRows?.push({ row: index + 2, reason: 'crypto swap value out of range' })
+      continue
+    }
+
+    const baseLeg = { symbol: base, quantity: size, price: basePrice }
+    const quoteLeg = { symbol: quote, quantity: total, price: rate ?? (side === 'BUY' ? null : 1) }
+    const swap = { ...common, currency: rate === undefined ? quote : 'GBP', total: value }
+    const warning = rate === undefined
+      ? ' [⚠️ Add gbp_value column with GBP spot price of quote currency for accurate CGT calculation]'
+      : ''
+    transactions.push({
+      ...swap,
+      ...(side === 'BUY' ? quoteLeg : baseLeg),
+      id: `${fileId}-${transactionIndex++}`,
+      type: TransactionType.SELL,
+      fee: saleFee,
+      notes: `[Crypto-to-Crypto Disposal] Trade ID: ${tradeId}${warning}`,
+    }, {
+      ...swap,
+      ...(side === 'BUY' ? baseLeg : quoteLeg),
+      id: `${fileId}-${transactionIndex++}`,
+      type: TransactionType.BUY,
+      fee: 0, // Already charged on the sale.
+      notes: `[Crypto-to-Crypto Acquisition] Trade ID: ${tradeId}${warning}`,
+    })
   }
 
   return transactions
