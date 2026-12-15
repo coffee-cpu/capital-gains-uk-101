@@ -1,4 +1,4 @@
-import { describeSkippedRows, importCSVText, MIN_DETECTION_CONFIDENCE } from '../../../../src/lib/import'
+import { describeSkippedRows, skippedRowSummary, importCSVText, MIN_DETECTION_CONFIDENCE } from '../../../../src/lib/import'
 import { SkippedRow } from '../../../../src/types/brokerDefinition'
 import { parseCSVText, preprocessCSVText } from '../../../../src/lib/csvParser'
 import { detectBroker } from '../../../../src/lib/brokerDetector'
@@ -58,7 +58,7 @@ export function formatDetectText(results: DetectResult[]): string {
   return results.map(r =>
     r.recognised
       ? `${r.file}: ${r.broker} (${r.transactions} transactions)` +
-        (r.skippedRows.length > 0 ? `; ${r.skippedRows.length} row(s) skipped: ${describeSkippedRows(r.skippedRows, 5)}` : '')
+        (r.skippedRows.length > 0 ? `; ${skippedRowSummary(r.skippedRows)}: ${describeSkippedRows(r.skippedRows, 5)}` : '')
       : `${r.file}: not recognised — ${r.error}`
   ).join('\n') + '\n'
 }

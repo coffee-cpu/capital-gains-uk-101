@@ -8,7 +8,7 @@ import {
   type ReactPdfLibrary,
 } from '../cgtReportDocument'
 import { formatQuantity, formatTransactionType } from '../transactionHistory'
-import { findReportDataIssues } from '../reportData'
+import { findReportDataIssues, importWarnings } from '../reportData'
 import { registerReportFonts } from '../fonts'
 import type { DisposalRecord, MatchingResult, TaxYearSummary } from '../../../types/cgt'
 import type { EnrichedTransaction } from '../../../types/transaction'
@@ -145,6 +145,19 @@ function render(disposals: DisposalRecord[], transactions: EnrichedTransaction[]
   )
 }
 
+it('counts a skipped row separately from a partial conversion in the same file', () => {
+  const warnings = importWarnings([], {
+    overlappingRows: [], splitConflicts: [],
+    importedFiles: [{ fileId: 'a', filename: 'fills.csv', skippedRows: [
+      { reason: 'bad price' }, { reason: 'missing purchase', partial: true },
+    ] }],
+  })
+  expect(warnings).toEqual([
+    expect.stringContaining('partially imported'),
+    expect.stringContaining('Skipped 1 input row.'),
+  ])
+})
+
 describe('CGT report document', () => {
   it('summarises import gaps without printing local paths or counting exempt rows', () => {
     const lines = textLines(buildCGTReportDocument(fakeLibrary, {
@@ -152,7 +165,7 @@ describe('CGT report document', () => {
       dataNotices: {
         overlappingRows: [], splitConflicts: [], splitDataUnavailableYears: [2023],
         importedFiles: [{ fileId: 'a', filename: '/private/trades.csv', skippedRows: [
-          { reason: 'bad date' }, { reason: 'gilt', exempt: true },
+          { reason: 'bad date' }, { reason: 'gilt', exempt: true }, { reason: 'bad conversion', partial: true },
         ] }],
       },
     })).join('\n')
@@ -161,6 +174,8 @@ describe('CGT report document', () => {
     expect(lines).toContain('Stock split data was unavailable for 2023')
     expect(lines).not.toContain('trades.csv')
     expect(lines).not.toContain('bad date')
+    expect(lines).toContain('only partially imported')
+    expect(lines).not.toContain('bad conversion')
   })
 
   it('counts files with skipped trades across exports, excluding exempt-only files', () => {

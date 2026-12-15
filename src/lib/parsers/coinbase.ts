@@ -3,6 +3,7 @@ import { TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { BrokerType, type RawCSVRow } from '../../types/broker'
 import { parseCurrency, parseISODate } from './parsingUtils'
 import type { SkippedRow } from '../../types/brokerDefinition'
+import { parseTradeNumber } from './tradeAmounts'
 import { CSVPreprocessor } from './fileUtils'
 
 /**
@@ -145,15 +146,45 @@ function parseConvertNotes(
   if (!notes) return null
 
   // Match pattern: "Converted X.XX ASSET1 to Y.YY ASSET2"
-  const match = notes.match(/Converted\s+[\d.]+\s+\w+\s+to\s+([\d.]+)\s+(\w+)/i)
+  const match = notes.trim().match(/^Converted\s+\S+\s+\S+\s+to\s+([\d.,eE+-]+)\s+(\w+(?:[.-]\w+)*)(?:\s+on Coinbase)?\.?$/i)
   if (!match) return null
 
-  const acquiredQuantity = parseFloat(match[1])
+  const acquiredQuantity = parseTradeNumber(match[1])
   const acquiredAsset = match[2]
 
-  if (isNaN(acquiredQuantity) || !acquiredAsset) return null
+  if (acquiredQuantity === undefined || acquiredQuantity <= 0 || !acquiredAsset) return null
 
   return { acquiredAsset, acquiredQuantity }
+}
+
+// Buy, Sell, Convert and both income types all create a trade. Validate
+// before creating any entries, including the income paired with a reward.
+function readAmounts(row: RawCSVRow, createsTrade: boolean) {
+  const read = createsTrade ? parseTradeNumber : parseCurrency
+  const quantity = read(row['Quantity Transacted']) ?? null
+  const price = read(row['Price at Transaction']) ?? null
+  const totalText = row['Total (inclusive of fees and/or spread)']
+  const total = read(totalText) ?? null
+  const subtotal = read(row['Subtotal']) ?? null
+  const fee = read(row['Fees and/or Spread']) ?? null
+
+  if (createsTrade) {
+    if (!quantity) return { reason: 'Quantity Transacted must be non-zero' }
+    if (price === null || price < 0) return { reason: 'Price at Transaction must be non-negative' }
+    if (totalText?.trim() && total === null) return { reason: 'invalid Total' }
+    if (row['Subtotal']?.trim() && subtotal === null) return { reason: 'invalid Subtotal' }
+    if (row['Fees and/or Spread']?.trim() && fee === null) return { reason: 'invalid Fees and/or Spread' }
+  }
+
+  // Coinbase uses signed amounts. The transaction type gives the direction.
+  const value = total ?? subtotal ?? (price !== null && quantity !== null ? price * quantity : null)
+  if (createsTrade && !Number.isFinite(value)) return { reason: 'Total out of range' }
+  return {
+    quantity: quantity === null ? null : Math.abs(quantity),
+    price: price === null ? null : Math.abs(price),
+    total: value === null ? null : Math.abs(value),
+    fee: fee === null ? null : Math.abs(fee),
+  }
 }
 
 /**
@@ -174,50 +205,34 @@ export function normalizeCoinbaseTransactions(
   let transactionIndex = 1
 
   for (const row of rows) {
-    const transactionType = row['Transaction Type']
-    const timestamp = row['Timestamp']
-    const asset = row['Asset']
+    const transactionType = row['Transaction Type']?.trim()
+    const timestamp = row['Timestamp']?.trim()
+    const asset = row['Asset']?.trim()
 
-    // Skip rows without essential data (handles metadata rows)
-    if (!transactionType || !timestamp || !asset) continue
-
-    // Skip if this looks like a header row
+    if (!transactionType && !timestamp && !asset) continue // Metadata
     if (transactionType === 'Transaction Type') continue
+    if (!transactionType || !asset) {
+      skippedRows?.push({ reason: `missing ${!transactionType ? 'Transaction Type' : 'Asset'} at ${timestamp ?? 'unknown time'}` })
+      continue
+    }
 
     // Timestamps look like "2025-12-31 11:08:09 UTC". No row number: the
     // metadata lines above the header are removed before parsing.
     const date = parseISODate(timestamp)
     if (!date) {
-      skippedRows?.push({ reason: `invalid date "${timestamp}"` })
+      skippedRows?.push({ reason: `invalid date "${timestamp ?? ''}"` })
       continue
     }
 
     const type = mapTransactionType(transactionType)
 
-    // Parse numeric fields
-    // Can be in scientific notation, e.g. "2.63622E-05"
-    const quantity = parseCurrency(row['Quantity Transacted'])
-    const price = parseCurrency(row['Price at Transaction'])
-    const subtotal = parseCurrency(row['Subtotal'])
-    const total = parseCurrency(row['Total (inclusive of fees and/or spread)'])
-    const fee = parseCurrency(row['Fees and/or Spread'])
-
-    // Get currency - Coinbase provides 'Price Currency' column
-    const currency = row['Price Currency'] || 'GBP'
-
-    // For total, prefer 'Total (inclusive of fees and/or spread)' for accuracy
-    // Use subtotal as fallback, then calculate from price * quantity
-    let finalTotal: number | null = null
-    if (total !== null) {
-      finalTotal = Math.abs(total) // Coinbase uses negative for some transactions
-    } else if (subtotal !== null) {
-      finalTotal = Math.abs(subtotal)
-    } else if (price !== null && quantity !== null) {
-      finalTotal = Math.abs(price * quantity)
+    const amounts = readAmounts(row, type === null || type === 'BUY' || type === 'SELL')
+    if (amounts.reason !== undefined) {
+      skippedRows?.push({ reason: `${transactionType} ${asset} at ${timestamp}: ${amounts.reason}` })
+      continue
     }
-
-    // Handle quantity - Coinbase uses negative for Send transactions
-    const finalQuantity = quantity !== null ? Math.abs(quantity) : null
+    const { quantity, price, total, fee } = amounts
+    const currency = row['Price Currency'] || 'GBP'
 
     // Handle Reward Income and Staking Income specially - generates both INTEREST and BUY transactions
     // Per HMRC:
@@ -237,11 +252,11 @@ export function normalizeCoinbaseTransactions(
         type: 'INTEREST',
         symbol: asset,
         name: null,
-        quantity: finalQuantity,
-        price: price !== null ? Math.abs(price) : null,
+        quantity,
+        price,
         currency,
-        total: finalTotal,
-        fee: fee !== null ? Math.abs(fee) : null,
+        total,
+        fee,
         notes: notes ? `[${incomeType} - Taxable] ${notes}` : `[${incomeType} - Taxable]`,
       }
       transactions.push(interestTransaction)
@@ -255,10 +270,10 @@ export function normalizeCoinbaseTransactions(
         type: TransactionType.BUY,
         symbol: asset,
         name: null,
-        quantity: finalQuantity,
-        price: price !== null ? Math.abs(price) : null,
+        quantity,
+        price,
         currency,
-        total: finalTotal,
+        total,
         fee: 0, // Fee already accounted for in INTEREST transaction
         notes: notes ? `[${incomeType} - Cost Basis] ${notes}` : `[${incomeType} - Cost Basis]`,
       }
@@ -282,23 +297,18 @@ export function normalizeCoinbaseTransactions(
         type: TransactionType.SELL,
         symbol: asset,
         name: null,
-        quantity: finalQuantity,
-        price: price !== null ? Math.abs(price) : null,
+        quantity,
+        price,
         currency,
-        total: finalTotal,
-        fee: fee !== null ? Math.abs(fee) : null,
+        total,
+        fee,
         notes: notes ? `[Convert - Disposal] ${notes}` : '[Convert - Disposal]',
       }
       transactions.push(sellTransaction)
 
-      // Create BUY transaction for the acquired asset (if we could parse the Notes)
-      if (convertInfo) {
-        // Calculate price for acquired asset: same total value / acquired quantity
-        const acquiredPrice =
-          finalTotal !== null && convertInfo.acquiredQuantity > 0
-            ? finalTotal / convertInfo.acquiredQuantity
-            : null
-
+      // Preserve the documented sale even when the acquisition is unreadable.
+      const acquiredPrice = convertInfo && total !== null ? total / convertInfo.acquiredQuantity : null
+      if (convertInfo && acquiredPrice !== null && Number.isFinite(acquiredPrice)) {
         const buyTransaction: GenericTransaction = {
           id: `${fileId}-${transactionIndex++}`,
           source: BrokerType.COINBASE,
@@ -310,17 +320,16 @@ export function normalizeCoinbaseTransactions(
           quantity: convertInfo.acquiredQuantity,
           price: acquiredPrice,
           currency,
-          total: finalTotal, // Same GBP value as the SELL
+          total, // Same GBP value as the SELL
           fee: 0, // Fee already accounted for in the SELL transaction
           notes: notes ? `[Convert - Acquisition] ${notes}` : '[Convert - Acquisition]',
         }
         transactions.push(buyTransaction)
       } else {
-        // Could not parse Notes field - log warning
-        console.warn(
-          `Coinbase Convert: Could not parse acquired asset from Notes: "${notes}". ` +
-            `Only SELL transaction created. BUY transaction for acquired asset must be added manually.`
-        )
+        skippedRows?.push({
+          partial: true,
+          reason: `Convert ${asset} at ${timestamp}: sale kept, purchase omitted. Check the acquired quantity and asset in Notes`,
+        })
       }
 
       continue
@@ -340,11 +349,11 @@ export function normalizeCoinbaseTransactions(
       type,
       symbol: asset,
       name: null, // Coinbase doesn't provide full asset names in CSV
-      quantity: finalQuantity,
-      price: price !== null ? Math.abs(price) : null,
+      quantity,
+      price,
       currency,
-      total: finalTotal,
-      fee: fee !== null ? Math.abs(fee) : null,
+      total,
+      fee,
       notes: row['Notes'] || null,
     }
 

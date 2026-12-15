@@ -307,6 +307,30 @@ describe('cgt-visualiser CLI', () => {
       expect(report.taxYears.find(y => y.taxYear === '2024/25')!.netGainOrLossGbp).toBe(629.67)
     })
 
+    it('reports a missing Coinbase acquisition without discarding the sale', async () => {
+      const file = join(tmp, 'coinbase.csv')
+      writeFileSync(file, [
+        'ID,Timestamp,Transaction Type,Asset,Quantity Transacted,Price Currency,Price at Transaction,Subtotal,Total (inclusive of fees and/or spread),Fees and/or Spread,Notes',
+        '1,2024-05-11 10:30:00 UTC,Buy,ETH,10,GBP,£10,100,100,0,',
+        '2,2024-08-11 10:30:00 UTC,Convert,ETH,-10,GBP,15,-150,-150,0,Converted 10 ETH to 1.2.3 BTC',
+      ].join('\n'))
+
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.taxYears[0]).toMatchObject({ disposals: 1, netGainOrLossGbp: 50 })
+      expect(report.warnings).toMatchObject([{ code: 'SKIPPED_ROWS', message: expect.stringContaining('sale kept, purchase omitted') }])
+      expect(report.warnings[0].message).not.toContain('was left out')
+
+      const mixed = readFileSync(file, 'utf8') + '\n3,2024-08-12 10:30:00 UTC,Buy,ETH,10,GBP,£1O,100,100,0,'
+      writeFileSync(file, mixed)
+      const headline = '1 row skipped and 1 row partially imported'
+      const result = await run(['calculate', file, '--strict', ...OFFLINE])
+      expect(JSON.parse(result.stdout).warnings[0].message).toContain(headline)
+      expect((await run(['detect', file, '--format', 'text'])).stdout).toContain(headline)
+      expect((await run(['normalize', file, '-o', join(tmp, 'mixed.csv')])).stderr).toContain(headline)
+    })
+
     it('counts distinct Coinbase Pro fills at the same price in one file or several', async () => {
       const header = 'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit\n'
       const first = 'default,12345,XRP-GBP,BUY,2024-05-14T10:42:20.072Z,100,XRP,1,0,-100,GBP\n'

@@ -20,8 +20,12 @@ const INCOME_TYPES = new Set<string>(['DIVIDEND', 'INTEREST', 'TAX_ON_DIVIDEND',
  */
 export function importWarnings(transactions: EnrichedTransaction[], notices?: DataNotices): string[] {
   const warnings: string[] = []
-  const skippedByFile = (notices?.importedFiles ?? [])
-    .map(file => file.skippedRows?.filter(row => !row.exempt).length ?? 0)
+  const files = notices?.importedFiles ?? []
+  if (files.some(file => file.skippedRows?.some(row => row.partial))) {
+    warnings.push('Some transactions were only partially imported. Check the import warnings for missing entries.')
+  }
+  const skippedByFile = files
+    .map(file => file.skippedRows?.filter(row => !row.exempt && !row.partial).length ?? 0)
     .filter(count => count > 0)
   if (skippedByFile.length) {
     const summary = skippedByFile.length > 1
