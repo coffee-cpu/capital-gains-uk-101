@@ -587,6 +587,44 @@ describe('Coinbase Pro Parser', () => {
       })
     })
 
+    describe('fill validation', () => {
+      const fill = {
+        product: 'ETH-GBP', side: 'BUY', 'created at': '2024-05-11T11:00:00Z',
+        size: '10', price: '10', total: '-100', fee: '0',
+      }
+
+      it('ignores blank spreadsheet rows but reports an incomplete fill', () => {
+        const skipped: SkippedRow[] = []
+        const blank = { product: '', side: ' ', price: '' }
+        const rows = [fill, blank, { ...blank, size: '1' }]
+        expect(normalizeCoinbaseProTransactions(rows, 'f', skipped)).toHaveLength(1)
+        expect(skipped).toEqual([{ row: 4, reason: expect.stringContaining('side') }])
+      })
+
+      it.each([
+        ['side', 'SEL'], ['side', ''], ['product', '-GBP'], ['product', 'ETH-'],
+        ['size', '0'], ['size', '10x'], ['price', '1O'], ['price', '-1'],
+        ['total', '100x'], ['fee', '1.2.3'],
+      ])('reports unreadable %s "%s" and keeps neighbouring trades', (field, value) => {
+        const skipped: SkippedRow[] = []
+        const rows = [fill, { ...fill, [field]: value }, { ...fill, side: 'sell', size: '-10' }]
+        const result = normalizeCoinbaseProTransactions(rows, 'f', skipped)
+        expect(result.map(tx => [tx.type, tx.quantity])).toEqual([['BUY', 10], ['SELL', 10]])
+        expect(skipped).toEqual([{ row: 3, reason: expect.stringContaining(field) }])
+      })
+
+      it.each([
+        ['side', 'X'], ['total', ''], ['total', '0'], ['gbp_value', '1O'],
+        ['gbp_value', '0'], ['gbp_value', '1e308'],
+      ])('rejects both swap legs for bad %s "%s"', (field, value) => {
+        const skipped: SkippedRow[] = []
+        const swap = { ...fill, product: 'LINK-ETH', [field]: value }
+        expect(normalizeCoinbaseProTransactions([swap], 'f', skipped)).toEqual([])
+        expect(skipped).toHaveLength(1)
+        expect(skipped[0].row).toBe(2)
+      })
+    })
+
     describe('Edge cases', () => {
       it('should skip rows without essential data', () => {
         const rows: RawCSVRow[] = [
