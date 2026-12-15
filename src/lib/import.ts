@@ -13,8 +13,18 @@ export interface CSVImportResult {
   broker: BrokerType
   confidence: number
   transactions: GenericTransaction[]
-  /** Rows the parser dropped and why (couldn't interpret them, or an unsupported asset such as a bond) */
+  /** Rows the parser left out in whole or in part, and why. */
   skippedRows: SkippedRow[]
+}
+
+export function skippedRowSummary(rows: SkippedRow[]): string {
+  const partial = rows.filter(row => row.partial).length
+  const skipped = rows.length - partial
+  const count = (n: number) => `${n} row${n === 1 ? '' : 's'}`
+  return [
+    skipped && `${count(skipped)} skipped`,
+    partial && `${count(partial)} partially imported`,
+  ].filter(Boolean).join(' and ')
 }
 
 /** Short description of skipped rows for messages, e.g. 'row 3: unrecognised type "SEL"' */
