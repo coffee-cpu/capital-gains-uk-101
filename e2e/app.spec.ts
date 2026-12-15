@@ -75,6 +75,52 @@ test.describe('Capital Gains Tax Visualiser App', () => {
     await expect(page.getByTestId('hmrc-rules-badge')).toHaveCount(0)
   })
 
+  test('opens help from a transaction and keeps the selected tab when reopened', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTestId('load-sample').click()
+    const badge = page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first()
+    await badge.click()
+    const panel = page.getByRole('complementary', { name: 'Help panel' })
+    await expect(panel.getByRole('heading', { name: 'Section 104 Pool' })).toBeVisible()
+    const references = panel.getByRole('tab', { name: 'References' })
+    await references.click()
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await badge.click()
+    await expect(references).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('retries a failed help download without reloading the calculator', async ({ page }) => {
+    let requests = 0
+    await page.route(/\/HelpPanel(\.tsx|-[\w-]+\.js)(\?.*)?$/, route =>
+      ++requests === 1 ? route.abort() : route.continue())
+    await page.goto('/')
+    await page.getByTestId('load-sample').click()
+    await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
+    await expect(page.getByRole('complementary', { name: 'Help panel' })).toBeVisible()
+    expect(requests).toBe(2)
+  })
+
+  test('keeps results accessible if help and About scripts fail to load', async ({ page }) => {
+    // Match both the dev modules and the production chunks with content hashes.
+    await page.route(/\/(HelpPanel|About)(\.tsx|-[\w-]+\.js)(\?.*)?$/, route => route.abort())
+    await page.goto('/')
+    await page.getByTestId('load-sample').click()
+    const results = page.getByTestId('tax-status')
+    await expect(results).toBeVisible()
+    await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
+    await expect(page.getByText(/Could not load help/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText(/Could not load help/)).toHaveCount(0)
+    await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(page.getByText(/Could not load help/)).toHaveCount(0)
+    await page.locator('footer').getByRole('link', { name: 'About' }).click()
+    await expect(page.getByText(/Could not load the About page/)).toBeVisible()
+    await page.getByRole('link', { name: 'Back to calculator' }).click()
+    await expect(results).toBeVisible()
+  })
+
   test('About page shows project stats without contacting GitHub', async ({ page }) => {
     // The stats are fetched at build time; the shared fixture fails the test
     // if the page makes any external request it doesn't stub
