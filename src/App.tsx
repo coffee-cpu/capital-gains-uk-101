@@ -15,13 +15,25 @@ import { useHelpPanelStore } from './stores/helpPanelStore'
 import { useSettingsStore } from './stores/settingsStore'
 import { db, clearAllData, removeSampleData } from './lib/db'
 
-const About = lazy(() => import('./components/About')
-  .then(({ About }) => ({ default: About }))
-  .catch(() => ({ default: AboutUnavailable })))
+// Retry once before React.lazy caches the unavailable component. Never
+// reload automatically while someone is working with their transactions.
+async function loadOptionalView(load: () => Promise<React.ComponentType>, fallback: React.ComponentType) {
+  try {
+    return { default: await load() }
+  } catch (error) {
+    console.error('Could not load view, retrying', error)
+  }
+  await new Promise(resolve => setTimeout(resolve, 500))
+  try {
+    return { default: await load() }
+  } catch (error) {
+    console.error('Could not load view after retry', error)
+    return { default: fallback }
+  }
+}
 
-const HelpPanel = lazy(() => import('./components/HelpPanel')
-  .then(({ HelpPanel }) => ({ default: HelpPanel }))
-  .catch(() => ({ default: HelpUnavailable })))
+const About = lazy(() => loadOptionalView(async () => (await import('./components/About')).About, AboutUnavailable))
+const HelpPanel = lazy(() => loadOptionalView(async () => (await import('./components/HelpPanel')).HelpPanel, HelpUnavailable))
 
 function AboutUnavailable() {
   return (
@@ -34,11 +46,20 @@ function AboutUnavailable() {
 
 function HelpUnavailable() {
   const isOpen = useHelpPanelStore((state) => state.isOpen)
+  const setOpen = useHelpPanelStore((state) => state.setOpen)
+  useEffect(() => {
+    if (!isOpen) return
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', dismiss)
+    return () => window.removeEventListener('keydown', dismiss)
+  }, [isOpen, setOpen])
   if (!isOpen) return null
   return (
     <div role="alert" className="fixed right-4 top-4 z-40 rounded bg-white p-4 shadow-lg">
       Could not load help. Reload to try again.{' '}
-      <button className="underline" onClick={() => useHelpPanelStore.getState().setOpen(false)}>Dismiss</button>
+      <button className="underline" onClick={() => setOpen(false)}>Dismiss</button>
     </div>
   )
 }

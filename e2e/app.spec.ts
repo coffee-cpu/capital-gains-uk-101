@@ -90,6 +90,17 @@ test.describe('Capital Gains Tax Visualiser App', () => {
     await expect(references).toHaveAttribute('aria-selected', 'true')
   })
 
+  test('retries a failed help download without reloading the calculator', async ({ page }) => {
+    let requests = 0
+    await page.route(/\/HelpPanel(\.tsx|-[\w-]+\.js)(\?.*)?$/, route =>
+      ++requests === 1 ? route.abort() : route.continue())
+    await page.goto('/')
+    await page.getByTestId('load-sample').click()
+    await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
+    await expect(page.getByRole('complementary', { name: 'Help panel' })).toBeVisible()
+    expect(requests).toBe(2)
+  })
+
   test('keeps results accessible if help and About scripts fail to load', async ({ page }) => {
     // Match both the dev modules and the production chunks with content hashes.
     await page.route(/\/(HelpPanel|About)(\.tsx|-[\w-]+\.js)(\?.*)?$/, route => route.abort())
@@ -99,6 +110,9 @@ test.describe('Capital Gains Tax Visualiser App', () => {
     await expect(results).toBeVisible()
     await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
     await expect(page.getByText(/Could not load help/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText(/Could not load help/)).toHaveCount(0)
+    await page.locator('#transactions').getByRole('button', { name: 'Section 104', exact: true }).first().click()
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
     await expect(page.getByText(/Could not load help/)).toHaveCount(0)
     await page.locator('footer').getByRole('link', { name: 'About' }).click()
