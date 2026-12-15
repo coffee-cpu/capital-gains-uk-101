@@ -19,7 +19,10 @@ export const coinbaseProDefinition: BrokerDefinition = {
       'Select "Fills" in custom report type',
       'Download the CSV file (1 for each year)',
     ],
-    notes: ['Coinbase Pro is now part of Coinbase Advanced Trade. This is for historical coinbase pro transactions.'],
+    notes: [
+      'Use the historical Coinbase Pro fills export.',
+      'For swaps with a GBP rate, the trading fee is split equally between the sale and purchase. A fee paid from the tokens received appears as a separate disposal.',
+    ],
     warning: 'For crypto-to-crypto trades (e.g., LINK-ETH), add a gbp_value column with the GBP spot price of the quote currency (e.g., ETH price in GBP) for accurate CGT calculation.',
   },
   exampleFile: '/examples/coinbasepro-example.csv',

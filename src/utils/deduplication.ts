@@ -17,6 +17,29 @@ export function getImportFileId(transactionId: string): string | null {
   return match ? match[1] : null
 }
 
+/**
+ * A saved fill and a fresh import can disagree after a parser correction.
+ * Deduplication keeps both versions, so warn instead of choosing one. A swap
+ * can have three legitimate legs under one ID, including a fee disposal.
+ */
+export function conflictingCoinbaseProFills(transactions: GenericTransaction[]): Set<string> {
+  const firstByLeg = new Map<string, GenericTransaction>()
+  const conflicts = new Set<string>()
+  for (const tx of transactions) {
+    const id = tx.broker_transaction_id
+    if (tx.source !== BrokerType.COINBASE_PRO || !id) continue
+    const key = JSON.stringify([id, tx.symbol, tx.type])
+    const first = firstByLeg.get(key)
+    if (!first) {
+      firstByLeg.set(key, tx)
+    } else if (first.quantity !== tx.quantity || first.price !== tx.price ||
+        first.total !== tx.total || first.fee !== tx.fee || first.currency !== tx.currency) {
+      conflicts.add(id)
+    }
+  }
+  return conflicts
+}
+
 function overlapKey(tx: GenericTransaction): string {
   return JSON.stringify([
     tx.source, tx.type, tx.date, holdingKey(tx), tx.currency,

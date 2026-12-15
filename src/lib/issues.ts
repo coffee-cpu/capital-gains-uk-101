@@ -1,3 +1,4 @@
+import { conflictingCoinbaseProFills } from '../utils/deduplication'
 import type { CGTCalculationResult, DataNotices, DisposalRecord } from '../types/cgt'
 import type { EnrichedTransaction } from '../types/transaction'
 import { BrokerType } from '../types/broker'
@@ -29,6 +30,7 @@ export type DataIssueCode =
   | 'AMBIGUOUS_ASSET_CLASS'
   | 'UNKNOWN_TRANSACTION_TYPE'
   | 'INCOMPLETE_STOCK_PLAN'
+  | 'COINBASE_PRO_FILL_CONFLICT'
   | 'OVERLAPPING_ROWS_REMOVED'
   | 'SYMBOLS_MATCHED_BY_ISIN'
   | 'NO_DISPOSALS'
@@ -87,6 +89,26 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
   const { transactions, disposals, dataNotices: notices, metadata } = input
   const files = notices?.importedFiles ?? []
   const issues: DataIssue[] = []
+
+  const conflicts = conflictingCoinbaseProFills(transactions)
+  if (conflicts.size) {
+    const affected = transactions.filter(tx => tx.source === BrokerType.COINBASE_PRO &&
+      tx.broker_transaction_id && conflicts.has(tx.broker_transaction_id))
+    issues.push({
+      code: 'COINBASE_PRO_FILL_CONFLICT',
+      id: 'coinbase-pro-fill-conflict',
+      severity: 'warning',
+      title: 'Conflicting Coinbase Pro Trades',
+      description: 'The same Coinbase Pro trade ID appears with different amounts. Both versions were kept, so trades may be counted twice.',
+      count: conflicts.size,
+      details: [...conflicts].sort(),
+      transactionIds: affected.map(tx => tx.id),
+      remedy: {
+        web: 'Keep your original files. Start a new session and import all the original files again. Check the amounts if the warning remains.',
+        cli: 'Check the amounts and run again with the original fills, including only one version of each trade.',
+      },
+    })
+  }
 
   const fxFailures = transactions.filter(tx => tx.fx_error)
   if (fxFailures.length > 0) {

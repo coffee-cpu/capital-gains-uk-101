@@ -1,3 +1,4 @@
+import { conflictingCoinbaseProFills } from '../../utils/deduplication'
 import { holdingKey } from '../assetIdentity'
 import type { DataNotices, DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
@@ -31,6 +32,9 @@ export function importWarnings(transactions: EnrichedTransaction[], notices?: Da
       ? `Skipped rows in ${skippedByFile.length} input files`
       : `Skipped ${skippedByFile[0]} input row${skippedByFile[0] === 1 ? '' : 's'}`
     warnings.push(`${summary}. Check the import warnings and correct the source files.`)
+  }
+  if (conflictingCoinbaseProFills(transactions).size) {
+    warnings.push('Conflicting amounts for the same Coinbase Pro trade ID. Trades may be counted twice. Check the original files.')
   }
   const unknown = transactions.filter(tx => tx.type === 'UNKNOWN').length
   if (unknown) warnings.push(`Excluded ${unknown} transaction${unknown === 1 ? '' : 's'} with an unrecognised type. Check for missing trades.`)

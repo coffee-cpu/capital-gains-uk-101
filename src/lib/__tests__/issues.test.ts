@@ -50,6 +50,44 @@ describe('findDataIssues', () => {
     expect(findDataIssues({ transactions: [tx()], disposals: [disposal('s1', false)], dataNotices: NO_NOTICES })).toEqual([])
   })
 
+  it('warns once per conflicting Coinbase Pro fill, even when both swap legs changed', () => {
+    const swap = { source: 'Coinbase Pro', broker_transaction_id: 'LINK-ETH:17', currency: 'GBP', price: 10 }
+    const old = [
+      tx({ ...swap, id: 'old-1', symbol: 'LINK', type: 'SELL', total: 90, fee: 10, price: 9 }),
+      tx({ ...swap, id: 'old-2', symbol: 'ETH', quantity: 9, total: 90 }),
+    ]
+    const current = [
+      tx({ ...swap, id: 'new-1', symbol: 'LINK', type: 'SELL', total: 100, fee: 5 }),
+      tx({ ...swap, id: 'new-2', symbol: 'ETH', total: 100, fee: 5 }),
+      tx({ ...swap, id: 'new-3', symbol: 'ETH', type: 'SELL', quantity: 1, total: 10 }),
+    ]
+    for (const transactions of [[...old, ...current], [...current, ...old]]) {
+      const issues = findDataIssues({ transactions, disposals: [] })
+      expect(issues).toHaveLength(1)
+      expect(issues[0]).toMatchObject({
+        code: 'COINBASE_PRO_FILL_CONFLICT', severity: 'warning', count: 1,
+        details: ['LINK-ETH:17'],
+      })
+      expect(issues[0].remedy?.web).toContain('Start a new session')
+    }
+
+    // A sale, acquisition and fee disposal legitimately share one ID.
+    expect(findDataIssues({ transactions: current, disposals: [] })).toEqual([])
+  })
+
+  it('compares amounts only for the same identified Coinbase Pro leg', () => {
+    const fill = tx({ source: 'Coinbase Pro', broker_transaction_id: 'LINK-ETH:17' })
+    const copy = { ...fill, id: 'copy' }
+    const check = (changes: Partial<EnrichedTransaction>) =>
+      codes(findDataIssues({ transactions: [fill, { ...copy, ...changes }], disposals: [] }))
+    expect(check({ fee: 1 })).toEqual(['COINBASE_PRO_FILL_CONFLICT'])
+    expect(check({ total: 999 })).toEqual(['COINBASE_PRO_FILL_CONFLICT'])
+    expect(check({})).toEqual([])
+    expect(check({ source: 'Coinbase', total: 999 })).toEqual([])
+    expect(check({ broker_transaction_id: undefined, total: 999 })).toEqual([])
+    expect(check({ broker_transaction_id: 'LINK-ETH:18', total: 999 })).toEqual([])
+  })
+
   it('lists the affected transactions', () => {
     const failed = tx({ id: 'fx', fx_error: 'No rate' })
     const unknown = tx({ id: 'unk', type: 'UNKNOWN' })

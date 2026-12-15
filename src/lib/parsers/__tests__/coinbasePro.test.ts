@@ -228,7 +228,9 @@ describe('Coinbase Pro Parser', () => {
           currency: 'GBP',
         })
         expect(result[0].total).toBeCloseTo(0.520326891 * 145, 2) // ~75.45
-        expect(result[0].fee).toBeCloseTo(0.002588691 * 145, 2) // ~0.375
+        const halfFee = 0.002588691 * 145 / 2
+        expect(result[0].fee).toBeCloseTo(halfFee, 8)
+        expect(result[1].fee).toBeCloseTo(halfFee, 8)
         // Should NOT contain warning about missing gbp_value
         expect(result[0].notes).not.toContain('⚠️')
 
@@ -239,10 +241,62 @@ describe('Coinbase Pro Parser', () => {
           quantity: 28.23,
           currency: 'GBP',
         })
-        // Total in GBP should be same as SELL
-        expect(result[1].total).toBeCloseTo(0.520326891 * 145, 2)
-        // Price per LINK = total GBP / quantity LINK
-        expect(result[1].price).toBeCloseTo((0.520326891 * 145) / 28.23, 4)
+        // Only the ETH exchanged for LINK sets its price. The ETH paid in
+        // fees was also sold but the fee is already apportioned above.
+        expect(result[1].total).toBeCloseTo(28.23 * 0.01834 * 145, 8)
+        expect(result[1].price).toBeCloseTo(0.01834 * 145, 8)
+      })
+
+      it('accounts for a fee withheld from the quote tokens received on a SELL', () => {
+        const row = {
+          product: 'LINK-ETH', side: 'SELL', 'created at': '2024-07-11T11:00:00Z',
+          size: '10', price: '1', total: '9', fee: '1', gbp_value: '10', 'trade id': '17',
+        }
+        const result = normalizeCoinbaseProTransactions([row], 'f')
+        expect(result).toMatchObject([
+          { type: 'SELL', symbol: 'LINK', quantity: 10, total: 100, price: 10, fee: 5 },
+          { type: 'BUY', symbol: 'ETH', quantity: 10, total: 100, price: 10, fee: 5 },
+          { type: 'SELL', symbol: 'ETH', quantity: 1, total: 10, price: 10, fee: 0 },
+        ])
+        expect(result.every(tx => tx.broker_transaction_id === 'LINK-ETH:17')).toBe(true)
+        expect(normalizeCoinbaseProTransactions([{ ...row, total: '10', fee: '0' }], 'f')).toHaveLength(2)
+      })
+
+      it.each([
+        ['BUY', '-10', '1', '10'],
+        ['SELL', '10', '1', '10'],
+        ['SELL', '11', '1', ''],
+        ['BUY', '-10', '0.000000001', '10'],
+        ['BUY', '-12', '0', '10'],
+      ])('rejects %s swap total %s inconsistent with fee %s before creating any legs', (side, total, fee, gbp_value) => {
+        const row = {
+          product: 'LINK-ETH', side, 'created at': '2024-07-11T11:00:00Z',
+          size: '10', price: '1', total, fee, gbp_value,
+        }
+        const skipped: SkippedRow[] = []
+        expect(normalizeCoinbaseProTransactions([row], 'f', skipped)).toEqual([])
+        expect(skipped).toEqual([{ row: 2, reason: expect.stringMatching(/total.*fee/) }])
+      })
+
+      it('allows small rounding differences in net quote units', () => {
+        const row = {
+          product: 'LINK-ETH', side: 'BUY', 'created at': '2024-07-11T11:00:00Z',
+          size: '28.23', price: '0.01834', fee: '0.002588691', total: '-0.52032689', gbp_value: '145',
+        }
+        expect(normalizeCoinbaseProTransactions([row], 'f')).toHaveLength(2)
+        // 0.12 × 0.0123457 + 0.0000075 = 0.001488984 before rounding.
+        const small = { ...row, size: '0.12', price: '0.0123457', fee: '0.0000075', total: '-0.00148898' }
+        expect(normalizeCoinbaseProTransactions([small], 'f')).toHaveLength(2)
+        expect(normalizeCoinbaseProTransactions([{ ...small, total: '-0.00148148' }], 'f')).toEqual([])
+      })
+
+      it('allows exactly half a unit of rounding at eight decimals without accepting the next unit', () => {
+        const row = {
+          product: 'LINK-ETH', side: 'SELL', 'created at': '2024-07-11T11:00:00Z',
+          size: '3', price: '0.123456785', fee: '0', total: '0.37037036', gbp_value: '145',
+        }
+        expect(normalizeCoinbaseProTransactions([row], 'f')).toHaveLength(2)
+        expect(normalizeCoinbaseProTransactions([{ ...row, total: '0.37037037' }], 'f')).toEqual([])
       })
 
       it('should add warning note when gbp_value is missing', () => {
