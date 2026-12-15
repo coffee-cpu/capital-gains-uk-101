@@ -129,7 +129,8 @@ export function normalizeCoinbaseProTransactions(
       // in the last place. Cap that allowance at 0.1% for tiny swaps, and
       // reject differences of half the fee or more even within tolerance.
       const rounding = Math.min(5e-9, expected * 0.001)
-      const tolerance = Math.max(rounding, 4 * Number.EPSILON * expected)
+      // Allow for floating-point error even at an exact decimal rounding tie.
+      const tolerance = rounding + 4 * Number.EPSILON * expected
       const difference = Math.abs(beforeFee - expected)
       if (!Number.isFinite(expected) || difference > tolerance || (fee && difference >= fee / 2)) {
         skippedRows?.push({ row: index + 2, reason: 'swap total must match size × price including the fee (add on BUY, subtract on SELL)' })

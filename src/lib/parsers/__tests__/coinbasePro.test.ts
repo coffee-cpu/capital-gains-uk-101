@@ -290,6 +290,15 @@ describe('Coinbase Pro Parser', () => {
         expect(normalizeCoinbaseProTransactions([{ ...small, total: '-0.00148148' }], 'f')).toEqual([])
       })
 
+      it('allows exactly half a unit of rounding at eight decimals without accepting the next unit', () => {
+        const row = {
+          product: 'LINK-ETH', side: 'SELL', 'created at': '2024-07-11T11:00:00Z',
+          size: '3', price: '0.123456785', fee: '0', total: '0.37037036', gbp_value: '145',
+        }
+        expect(normalizeCoinbaseProTransactions([row], 'f')).toHaveLength(2)
+        expect(normalizeCoinbaseProTransactions([{ ...row, total: '0.37037037' }], 'f')).toEqual([])
+      })
+
       it('should add warning note when gbp_value is missing', () => {
         const rows: RawCSVRow[] = [
           {
