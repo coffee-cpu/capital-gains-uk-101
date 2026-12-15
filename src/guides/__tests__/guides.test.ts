@@ -2,13 +2,14 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildGuideSite } from '..'
-import { OVERVIEW_TAX, WORKED_EXAMPLES, WorkedExample, exampleToGenericCsv, splitTaxByBand } from '../examples'
+import { OVERVIEW_TAX, SA108_EXAMPLE, WORKED_EXAMPLES, WorkedExample, exampleToGenericCsv, splitTaxByBand } from '../examples'
 import { importCSVText } from '../../lib/import'
 import { runPipeline } from '../../lib/pipeline'
 import { createMemoryCacheBackends, setCacheBackends } from '../../lib/cache'
 import { getEnabledBrokerDefinitions } from '../../config/brokers'
 import { brokerGuidePath } from '../brokers'
 import { MatchingRule } from '../../types/transaction'
+import { sa108Rows } from '../../lib/cgt/sa108'
 
 const PUBLIC_DIR = join(__dirname, '../../../public')
 
@@ -55,6 +56,28 @@ describe('overview guide tax example', () => {
 
     expect(summary.annualExemptAmount).toBe(OVERVIEW_TAX.annualExemptAmountGbp)
     expect(summary.taxableGainGbp).toBeCloseTo(OVERVIEW_TAX.taxableGainGbp, 2)
+  })
+
+  // The Self Assessment guide types out this year's deadlines and the box numbers in its text:
+  // update them in selfAssessment.ts when the example moves to another tax year
+  it('is for the tax year the Self Assessment guide’s deadlines are written for', () => {
+    expect(SA108_EXAMPLE.taxYear).toBe('2025/26')
+  })
+
+  it('fills in the SA108 boxes the way the PDF report does', async () => {
+    const { transactions } = importCSVText(exampleToGenericCsv(WORKED_EXAMPLES.overview), 'example')
+    const result = await runPipeline(transactions, { autoSplits: false })
+    const rows = sa108Rows(SA108_EXAMPLE.taxYear, result!.disposals)
+
+    expect(rows).toHaveLength(1)
+    const [row] = rows
+    expect(row.category).toBe('LISTED_SHARES')
+    expect(row.boxes).toEqual(SA108_EXAMPLE.boxes)
+    expect(row.numberOfDisposals).toBe(SA108_EXAMPLE.numberOfDisposals)
+    expect(row.proceedsGbp).toBeCloseTo(SA108_EXAMPLE.proceedsGbp, 2)
+    expect(row.costsGbp).toBeCloseTo(SA108_EXAMPLE.costsGbp, 2)
+    expect(row.gainsGbp).toBeCloseTo(SA108_EXAMPLE.gainsGbp, 2)
+    expect(row.lossesGbp).toBeCloseTo(SA108_EXAMPLE.lossesGbp, 2)
   })
 
   it('splits the tax between the basic and higher rates', () => {

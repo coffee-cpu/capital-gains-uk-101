@@ -4,6 +4,7 @@ import { buildBrokerGuides } from './brokers'
 import { SCHWAB_RSU_GUIDE } from './rsu'
 import { DIVIDENDS_GUIDE } from './dividends'
 import { GILTS_GUIDE } from './gilts'
+import { SELF_ASSESSMENT_GUIDE } from './selfAssessment'
 
 export type { GuidePage } from './html'
 
@@ -60,7 +61,7 @@ ${entries.join('\n')}
 
 /** Build every guide page and the sitemap */
 export function buildGuideSite(): GuideSite {
-  const rules = [...RULE_GUIDES, GILTS_GUIDE]
+  const rules = [...RULE_GUIDES, SELF_ASSESSMENT_GUIDE, GILTS_GUIDE]
   const brokers = buildBrokerGuides()
   const employeeShares = [SCHWAB_RSU_GUIDE]
   const income = [DIVIDENDS_GUIDE]

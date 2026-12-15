@@ -236,3 +236,17 @@ export function renderResultTable(example: WorkedExample): string {
 <p>Section 104 pool afterwards: ${example.poolAfter.quantity.toLocaleString('en-GB')} shares, cost ${gbp(example.poolAfter.costGbp)}</p>
 </div>`
 }
+
+/**
+ * The Self Assessment guide's example: the overview example's sale as it goes
+ * on the listed shares section of SA108. Checked against sa108Rows in the tests.
+ */
+export const SA108_EXAMPLE = {
+  taxYear: OVERVIEW_TAX.taxYear,
+  boxes: { number: '23', proceeds: '24', costs: '25', gains: '26', losses: '27' },
+  numberOfDisposals: 1,
+  proceedsGbp: OVERVIEW_EXAMPLE.disposal.proceedsGbp,
+  costsGbp: OVERVIEW_EXAMPLE.disposal.allowableCostsGbp,
+  gainsGbp: OVERVIEW_EXAMPLE.disposal.gainOrLossGbp,
+  lossesGbp: 0,
+}

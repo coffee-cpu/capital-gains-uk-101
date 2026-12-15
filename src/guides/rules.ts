@@ -22,6 +22,8 @@ export const THIRTY_DAY_PATH = '/guides/30-day-rule/'
 export const SECTION_104_PATH = '/guides/section-104-pool/'
 export const STOCK_SPLITS_PATH = '/guides/stock-splits/'
 export const FOREIGN_CURRENCY_PATH = '/guides/foreign-currency-shares/'
+/** The Self Assessment guide (selfAssessment.ts), defined here so the rule guides can link to it without an import cycle */
+export const SELF_ASSESSMENT_PATH = '/guides/self-assessment-capital-gains-sa108/'
 
 const RULE_PATHS = [OVERVIEW_PATH, SAME_DAY_PATH, THIRTY_DAY_PATH, SECTION_104_PATH, STOCK_SPLITS_PATH, FOREIGN_CURRENCY_PATH]
 const otherRules = (path: string) => RULE_PATHS.filter(p => p !== path)
@@ -120,7 +122,7 @@ ${renderResultTable(WORKED_EXAMPLES.overview)}
 </div>
 
 <h2>5. Report it</h2>
-<p>If you file a Self Assessment return, gains on shares go on the Capital Gains summary pages (<a href="${SA108_NOTES}">SA108</a>), in the “listed shares and securities” section. You may need to fill them in even when no tax is due, for example when your total sale proceeds are over £50,000. Check the SA108 notes for the year. An online return, and any tax due, must reach HMRC by 31 January after the end of the tax year. If you don’t file Self Assessment, you can use HMRC’s <a href="${REPORT_OTHER_GAINS}">real time Capital Gains Tax service</a> instead: report by 31 December after the end of the tax year and pay by 31 January.</p>
+<p>If you file a Self Assessment return, gains on shares go on the Capital Gains summary pages (<a href="${SA108_NOTES}">SA108</a>), in the “listed shares and securities” section. See <a href="${SELF_ASSESSMENT_PATH}">how to fill in SA108</a> for each box, with this example. You may need to fill them in even when no tax is due, for example when your total sale proceeds are over £50,000. Check the SA108 notes for the year. An online return, and any tax due, must reach HMRC by 31 January after the end of the tax year. If you don’t file Self Assessment, you can use HMRC’s <a href="${REPORT_OTHER_GAINS}">real time Capital Gains Tax service</a> instead: report by 31 December after the end of the tax year and pay by 31 January.</p>
 
 <div class="callout info"><p><strong>Read more:</strong> HMRC’s helpsheet <a href="${HS284}">HS284 Shares and Capital Gains Tax</a> has the official rules and worked examples.</p></div>
 `,
