@@ -113,7 +113,7 @@ ${exampleBoxesTable()}
 <p>The proceeds are under ${pounds(proceedsLimit)}, but the gain is over the ${pounds(exemptAmount)} annual exempt amount, so you need the pages. The summary section at the start of SA108 then takes the totals of every section, takes off the annual exempt amount and any losses from earlier years, and your return works out the tax: here, on a taxable gain of ${gbp(OVERVIEW_TAX.taxableGainGbp)}.</p>
 
 <h2>Losses</h2>
-<p>A loss reduces your other gains in the same year first. A loss left over can be carried forward to reduce gains in later years, but only once you’ve claimed it: report it on SA108 within 4 years of the end of the tax year you made it in (<a href="${CAPITAL_LOSSES}">GOV.UK: capital losses</a>). Losses brought forward are only used to bring your gains down to the annual exempt amount, so the rest stays available for the next year.</p>
+<p>A loss reduces your other gains in the same year first, in full: it’s set against them even if that takes them below the annual exempt amount, so part of the allowance goes unused. A loss left over can be carried forward to reduce gains in later years, but only once you’ve claimed it: report it on SA108 within 4 years of the end of the tax year you made it in (<a href="${CAPITAL_LOSSES}">GOV.UK: capital losses</a>). Losses brought forward are only used to bring your gains down to the annual exempt amount, so the rest stays available for the next year.</p>
 
 <h2>Deadlines</h2>
 <table>

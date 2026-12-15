@@ -22,7 +22,7 @@ export const THIRTY_DAY_PATH = '/guides/30-day-rule/'
 export const SECTION_104_PATH = '/guides/section-104-pool/'
 export const STOCK_SPLITS_PATH = '/guides/stock-splits/'
 export const FOREIGN_CURRENCY_PATH = '/guides/foreign-currency-shares/'
-/** The Self Assessment guide (self-assessment.ts), defined here so the rule guides can link to it without an import cycle */
+/** The Self Assessment guide (selfAssessment.ts), defined here so the rule guides can link to it without an import cycle */
 export const SELF_ASSESSMENT_PATH = '/guides/self-assessment-capital-gains-sa108/'
 
 const RULE_PATHS = [OVERVIEW_PATH, SAME_DAY_PATH, THIRTY_DAY_PATH, SECTION_104_PATH, STOCK_SPLITS_PATH, FOREIGN_CURRENCY_PATH]

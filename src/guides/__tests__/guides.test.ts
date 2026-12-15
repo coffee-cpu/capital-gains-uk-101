@@ -58,6 +58,12 @@ describe('overview guide tax example', () => {
     expect(summary.taxableGainGbp).toBeCloseTo(OVERVIEW_TAX.taxableGainGbp, 2)
   })
 
+  // The Self Assessment guide types out this year's deadlines and the box numbers in its text:
+  // update them in selfAssessment.ts when the example moves to another tax year
+  it('is for the tax year the Self Assessment guide’s deadlines are written for', () => {
+    expect(SA108_EXAMPLE.taxYear).toBe('2025/26')
+  })
+
   it('fills in the SA108 boxes the way the PDF report does', async () => {
     const { transactions } = importCSVText(exampleToGenericCsv(WORKED_EXAMPLES.overview), 'example')
     const result = await runPipeline(transactions, { autoSplits: false })
