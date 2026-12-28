@@ -9,7 +9,7 @@ export interface BundledYear {
 export const FIRST_BUNDLED_MONTH = '2015-01'
 
 /** Last bundled month. The app reads later months from gov.uk */
-export const LAST_BUNDLED_MONTH = '2026-12'
+export const LAST_BUNDLED_MONTH = '2027-01'
 
 /**
  * Typos left out of HMRC's published rates (see the script): a transaction in
@@ -31,4 +31,5 @@ export const BUNDLED_MONTHLY_YEARS: Record<string, () => Promise<{ default: Bund
   '2024': () => import('./2024.json'),
   '2025': () => import('./2025.json'),
   '2026': () => import('./2026.json'),
+  '2027': () => import('./2027.json'),
 }
