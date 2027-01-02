@@ -195,7 +195,7 @@ function createBaseTransaction(
  *
  * @param rows Raw CSV rows
  * @param fileId Unique identifier for this file
- * @param skippedRows If given, receives excluded bond trades and invalid trades
+ * @param skippedRows If given, receives excluded bond trades and invalid trade or income rows
  */
 export function normalizeInteractiveBrokersTransactions(
   rows: RawCSVRow[],
@@ -275,12 +275,16 @@ function normalizeIBTransactionHistoryRow(
   const dateStr = row['Date']?.trim()
   const description = row['Description']?.trim()
 
+  const income = transactionType === 'Dividend' || INTEREST_TYPES.has(transactionType) ||
+    transactionType === 'Foreign Tax Withholding'
+
   // Parse date (format: YYYY-MM-DD)
   const date = parseISODate(dateStr)
   if (!date) {
     if (TRADE_TYPES.has(transactionType)) {
       return { reason: `${transactionType} ${row['Symbol'] || ''} has an invalid date "${dateStr ?? ''}"` }
     }
+    if (income) return { reason: `${transactionType} has an invalid date "${dateStr ?? ''}"` }
     return null
   }
 
@@ -289,26 +293,36 @@ function normalizeIBTransactionHistoryRow(
     return normalizeTradeRow(row, fileId, rowIndex, baseCurrency, transactionType, date, description)
   }
 
-  // Handle dividend transactions
-  if (transactionType === 'Dividend') {
-    return normalizeDividendRow(row, fileId, rowIndex, baseCurrency, date, description)
-  }
-
-  // Handle interest transactions
-  if (INTEREST_TYPES.has(transactionType)) {
-    return normalizeInterestRow(row, fileId, rowIndex, baseCurrency, transactionType, date, description)
-  }
-
-  // Handle foreign tax withholding (tax on dividends)
-  if (transactionType === 'Foreign Tax Withholding') {
+  if (income) {
     const symbol = row['Symbol']?.trim()
+    const label = [transactionType, symbol === '-' ? null : symbol, 'on', date].filter(Boolean).join(' ')
+    const gross = parseGrossAmount(row, parseTradeNumber)
+    if (gross === null) return { reason: `${label} requires a valid Gross Amount` }
+
+    const base = createBaseTransaction(fileId, rowIndex, baseCurrency, date, description)
+    if (transactionType === 'Dividend') {
+      if (!symbol || symbol === '-') return { reason: `${label} has no symbol` }
+      const rawNet = (row['Net Amount '] || row['Net Amount'])?.trim()
+      const net = rawNet && rawNet !== '-' ? parseTradeNumber(rawNet) : null
+      if (net === undefined) return { reason: `${label} has an invalid Net Amount` }
+      // A malformed pair would invent a refund or withhold more than the payment.
+      if (net !== null && (Math.abs(net) > Math.abs(gross) || (net !== 0 && Math.sign(net) !== Math.sign(gross)))) {
+        return { reason: `${label} has inconsistent Gross Amount and Net Amount` }
+      }
+      return normalizeDividendRow(base, symbol, gross, net)
+    }
+
+    if (INTEREST_TYPES.has(transactionType)) {
+      return normalizeInterestRow(base, transactionType, gross)
+    }
+
     return {
-      ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
+      ...base,
       symbol: (symbol && symbol !== '-') ? symbol : 'CASH',
       type: TransactionType.TAX_ON_DIVIDEND,
       quantity: null,
       price: null,
-      total: parseGrossAmount(row),
+      total: gross,
       fee: null,
       notes: 'Foreign Tax Withholding',
     }
@@ -450,63 +464,30 @@ function normalizeTradeRow(
 }
 
 /**
- * Parse net amount from IB row (handles column name with trailing space)
- */
-function parseNetAmount(row: RawCSVRow): number | null {
-  return parseNumber(row['Net Amount '] || row['Net Amount']) ?? null
-}
-
-/**
- * Normalize a dividend row
- *
- * IB provides:
- * - Gross Amount: dividend before withholding tax
- * - Net Amount: dividend after withholding tax
- * - Withholding = Gross - Net
+ * IB reports signed cash movements. A reversal cancels the original
+ * dividend and any withholding included on that row. With no net amount,
+ * leave withholding to any separate Foreign Tax Withholding rows.
  */
 function normalizeDividendRow(
-  row: RawCSVRow,
-  fileId: string,
-  rowIndex: number,
-  baseCurrency: string,
-  date: string,
-  description: string | undefined
-): GenericTransaction | null {
-  const symbol = row['Symbol']?.trim()
-  if (!symbol || symbol === '-') return null
-
-  const grossAmount = parseGrossAmount(row)
-  const netAmount = parseNetAmount(row)
-
-  // Calculate withholding tax as difference between gross and net
-  // If net is not available, withholding is null (no tax withheld or data unavailable)
-  let withholdingTax: number | null = null
-  if (grossAmount !== null && netAmount !== null) {
-    const diff = Math.abs(grossAmount) - Math.abs(netAmount)
-    // Only set withholding if there's a meaningful difference (> 0.001)
-    withholdingTax = diff > 0.001 ? diff : null
-  }
-
-  // Use net amount as total if available, otherwise gross
-  const total = netAmount !== null ? Math.abs(netAmount) : (grossAmount !== null ? Math.abs(grossAmount) : null)
-
-  // Build notes
-  const notes: string[] = []
-  if (grossAmount !== null && withholdingTax !== null) {
-    notes.push(`Gross: ${Math.abs(grossAmount).toFixed(2)} ${baseCurrency}, Tax withheld: ${withholdingTax.toFixed(2)} ${baseCurrency}`)
-  }
+  base: ReturnType<typeof createBaseTransaction>,
+  symbol: string,
+  gross: number,
+  net: number | null
+): GenericTransaction {
+  const difference = net === null ? 0 : gross - net
+  const withholdingTax = Math.abs(difference) > 0.001 ? difference : null
 
   return {
-    ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
+    ...base,
     symbol,
     type: TransactionType.DIVIDEND,
     quantity: null,
     price: null,
-    total,
+    total: net ?? gross,
     fee: null,
-    notes: notes.length > 0 ? notes.join(', ') : null,
-    // SA106 dividend withholding fields
-    grossDividend: grossAmount !== null ? Math.abs(grossAmount) : null,
+    notes: withholdingTax === null ? null
+      : `Gross: ${gross.toFixed(2)} ${base.currency}, Tax withheld: ${withholdingTax.toFixed(2)} ${base.currency}`,
+    grossDividend: gross,
     withholdingTax,
   }
 }
@@ -524,21 +505,17 @@ function normalizeDividendRow(
  * later received on that bond.
  */
 function normalizeInterestRow(
-  row: RawCSVRow,
-  fileId: string,
-  rowIndex: number,
-  baseCurrency: string,
+  base: ReturnType<typeof createBaseTransaction>,
   transactionType: string,
-  date: string,
-  description: string | undefined
-): GenericTransaction | null {
+  gross: number
+): GenericTransaction {
   return {
-    ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
+    ...base,
     symbol: 'CASH', // Placeholder for interest transactions
     type: transactionType === 'Debit Interest' ? TransactionType.FEE : TransactionType.INTEREST,
     quantity: null,
     price: null,
-    total: parseGrossAmount(row), // Negative for money paid out
+    total: gross, // Negative for money paid out
     fee: null,
     notes: transactionType,
   }

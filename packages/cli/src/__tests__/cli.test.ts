@@ -584,6 +584,31 @@ describe('cgt-visualiser CLI', () => {
       expect(report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message).toContain('Gross Amount')
     })
 
+    it('nets IB dividend reversals and reports unreadable income in strict mode', async () => {
+      const file = join(tmp, 'ib-income.csv')
+      writeFileSync(file, [
+        'Statement,Header,Field Name,Field Value',
+        'Statement,Data,Title,Transaction History',
+        'Summary,Header,Field Name,Field Value',
+        'Summary,Data,Base Currency,GBP',
+        'Transaction History,Header,Date,Account,Description,Transaction Type,Symbol,Quantity,Price,Gross Amount ,Commission,Net Amount',
+        'Transaction History,Data,2024-06-01,U123,Payment,Dividend,ABC,-,-,100,-,85',
+        'Transaction History,Data,2024-06-02,U123,Reversal,Dividend,ABC,-,-,-100,-,-85',
+        'Transaction History,Data,2024-06-03,U123,Correction,Dividend,ABC,-,-,50,-,45',
+        'Transaction History,Data,2024-06-04,U123,Broken,Dividend,ABC,-,-,100,-,8S',
+        'Transaction History,Data,2024-06-05,U123,Broken,Credit Interest,-,-,-,1O0,-,100',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.inputs[0].transactions).toBe(3)
+      expect(report.taxYears[0].dividends).toMatchObject({ grossGbp: 50, withholdingTaxGbp: 5, netGbp: 45 })
+      expect(report.taxYears[0].interest.grossGbp).toBe(0)
+      const message = report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message
+      expect(message).toContain('Net Amount')
+      expect(message).toContain('Gross Amount')
+    })
+
     it('fails strict mode for a Schwab price with a numeric prefix', async () => {
       const file = join(tmp, 'schwab.csv')
       writeFileSync(file, [

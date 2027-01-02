@@ -162,6 +162,44 @@ describe('Interactive Brokers Parser', () => {
       expect(result[3].notes).toBe('Adjustment')
     })
 
+    it.each([
+      ['Dividend', 'Gross Amount ', '1O0', 'Gross Amount'],
+      ['Dividend', 'Gross Amount ', '-', 'Gross Amount'],
+      ['Dividend', 'Net Amount', '8S', 'Net Amount'],
+      ['Dividend', 'Net Amount', '101', 'Net Amount'],
+      ['Dividend', 'Net Amount', '-85', 'Net Amount'],
+      ['Dividend', 'Symbol', '-', 'symbol'],
+      ['Dividend', 'Date', '2024-02-30', 'date'],
+      ['Credit Interest', 'Gross Amount ', '0.1x', 'Gross Amount'],
+      ['Debit Interest', 'Gross Amount ', '-1O', 'Gross Amount'],
+      ['Investment Interest Received', 'Gross Amount ', '', 'Gross Amount'],
+      ['Investment Interest Paid', 'Gross Amount ', '-4x', 'Gross Amount'],
+      ['Foreign Tax Withholding', 'Gross Amount ', '1,5', 'Gross Amount'],
+    ])('reports %s with an invalid %s "%s"', (kind, field, bad, reason) => {
+      const row = createIBRow({
+        Section: 'Transaction History', RowType: 'Data', Date: '2024-06-10',
+        'Transaction Type': kind, Symbol: 'ABC', 'Gross Amount ': '100', 'Net Amount': '85', [field]: bad,
+      })
+      const skipped: SkippedRow[] = []
+      expect(normalizeInteractiveBrokersTransactions([row], 'f', skipped)).toEqual([])
+      expect(skipped).toMatchObject([{ reason: expect.stringContaining(reason) }])
+      expect(skipped[0].reason).toContain(kind)
+    })
+
+    it('allows a missing dividend net amount, grouped numbers and explicit zero', () => {
+      const base = { Section: 'Transaction History', RowType: 'Data', Date: '2024-06-10', 'Transaction Type': 'Dividend', Symbol: 'ABC' }
+      const rows = [
+        { ...base, 'Gross Amount': '1 000.50', 'Net Amount': '-' },
+        { ...base, 'Gross Amount ': '0', 'Net Amount ': '' },
+        { ...base, 'Gross Amount ': '100', 'Net Amount ': '85' },
+      ]
+      expect(normalizeInteractiveBrokersTransactions(rows, 'f')).toMatchObject([
+        { total: 1000.5, grossDividend: 1000.5, withholdingTax: null },
+        { total: 0, grossDividend: 0, withholdingTax: null },
+        { total: 85, grossDividend: 100, withholdingTax: 15 },
+      ])
+    })
+
     it('should parse dividend transactions', () => {
       const rows = [
         createIBRow({
