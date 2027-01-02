@@ -2,7 +2,7 @@ import type { SkippedRow } from '../../types/brokerDefinition'
 import { parseRowAmounts } from './tradeAmounts'
 import { GenericTransaction, TransactionType, TransactionTypeValue } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
-import { calculateTotal, parseUSDate } from './parsingUtils'
+import { calculateTotal, parseISODate, parseUSDate } from './parsingUtils'
 
 /** Marks a "Stock Split" row, whose quantity is the shares added */
 export const FORWARD_SPLIT_NOTE = 'Stock split'
@@ -75,10 +75,6 @@ function normalizeSchwabRow(
   const symbol = row['Symbol']?.trim()
   const date = parseSchwabDate(row['Date'])
 
-  if (!date) {
-    return null // Skip rows with invalid dates
-  }
-
   // Map Schwab action to transaction type
   const mapped = mapSchwabAction(action)
   const isShortSell = mapped.isShortSell
@@ -86,6 +82,9 @@ function normalizeSchwabRow(
   if (!type) {
     return null // Skip unknown actions for now
   }
+
+  const isOptions = isOptionsTransaction(type)
+  if (!date) return isOptions ? 'invalid option date' : null
 
   // NRA Tax Adj: use typed sub-type based on whether symbol is present
   // With symbol → withholding tax on a specific stock's dividend
@@ -107,7 +106,7 @@ function normalizeSchwabRow(
     price: isStockPlanActivity && !row['Price']?.trim() ? '0' : row['Price'],
     fee: row['Fees & Comm'],
     total: row['Amount'],
-  })
+  }, isOptions ? 'all' : 'trades')
   if (amounts.kind === 'invalid') return amounts.reason
   const { quantity } = amounts
   const price = isStockPlanActivity && amounts.price === 0 ? null : amounts.price
@@ -133,27 +132,17 @@ function normalizeSchwabRow(
     ? parseSchwabStockSplitRatio(row['Description'])
     : null
 
-  // Check if this is an options transaction and parse options-specific fields
-  const isOptions = isOptionsTransaction(type)
-  let optionsData: {
-    underlying_symbol: string | null
-    option_type: 'CALL' | 'PUT' | null
-    strike_price: number | null
-    expiration_date: string | null
-    contract_size: number | null
-  } | null = null
-
-  if (isOptions && symbol && isOptionsSymbol(symbol)) {
-    const parsed = parseOptionsSymbol(symbol)
-    if (parsed) {
-      optionsData = {
-        underlying_symbol: parsed.underlying,
-        option_type: parsed.optionType,
-        strike_price: parsed.strikePrice,
-        expiration_date: parsed.expirationDate,
-        contract_size: 100, // Standard US options contract size
-      }
-    }
+  // A partial contract would be priced like one share. Do not emit any
+  // option row until we can identify the contract and its multiplier.
+  const contract = isOptions ? parseOptionsSymbol(symbol) : null
+  if (isOptions) {
+    if (!contract) return `invalid option symbol "${symbol ?? ''}"`
+    if (!quantity || !Number.isSafeInteger(quantity)) return 'option quantity must be a non-zero integer'
+    // Events carry signed quantities and may have no premium.
+    const event = type === TransactionType.OPTIONS_ASSIGNED || type === TransactionType.OPTIONS_EXPIRED ||
+      type === TransactionType.OPTIONS_STOCK_SPLIT
+    if (!event && quantity < 0) return 'option trade quantity must be positive'
+    if (!event && (price === null || price < 0)) return 'option trade price must be non-negative'
   }
 
   // For options transactions, use the full options symbol (e.g., "GOOGL 01/16/2026 160.00 C")
@@ -196,12 +185,12 @@ function normalizeSchwabRow(
       grossDividend,
     }),
     // Options-specific fields
-    ...(optionsData && {
-      underlying_symbol: optionsData.underlying_symbol,
-      option_type: optionsData.option_type,
-      strike_price: optionsData.strike_price,
-      expiration_date: optionsData.expiration_date,
-      contract_size: optionsData.contract_size,
+    ...(contract && {
+      underlying_symbol: contract.underlying,
+      option_type: contract.optionType,
+      strike_price: contract.strikePrice,
+      expiration_date: contract.expirationDate,
+      contract_size: 100, // Standard US options contract size
     }),
   }
 }
@@ -313,11 +302,7 @@ function parseSchwabStockSplitRatio(description: string | undefined): string | n
  *   "AAPL" -> false
  */
 export function isOptionsSymbol(symbol: string): boolean {
-  if (!symbol) return false
-  // Match pattern: SYMBOL MM/DD/YYYY STRIKE C/P. A contract adjusted after a
-  // corporate action has a digit after the ticker, e.g. MOD1.
-  const optionsPattern = /^[A-Z]+\d?\s+\d{2}\/\d{2}\/\d{4}\s+[\d.]+\s+[CP]$/
-  return optionsPattern.test(symbol.trim())
+  return parseOptionsSymbol(symbol) !== null
 }
 
 /**
@@ -331,15 +316,18 @@ export function parseOptionsSymbol(symbol: string): ParsedOptionsSymbol | null {
   if (!symbol) return null
 
   // Match pattern: SYMBOL MM/DD/YYYY STRIKE C/P
-  const match = symbol.trim().match(/^([A-Z]+\d?)\s+(\d{2})\/(\d{2})\/(\d{4})\s+([\d.]+)\s+([CP])$/)
+  const match = symbol.trim().match(/^([A-Z]+\d?)\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d+(?:\.\d+)?)\s+([CP])$/)
   if (!match) return null
 
   const [, underlying, month, day, year, strikeStr, typeChar] = match
 
+  const expirationDate = parseISODate(`${year}-${month}-${day}`)
+  const strikePrice = Number(strikeStr)
+  if (!expirationDate || !Number.isFinite(strikePrice) || strikePrice <= 0) return null
   return {
     underlying,
-    expirationDate: `${year}-${month}-${day}`,
-    strikePrice: parseFloat(strikeStr),
+    expirationDate,
+    strikePrice,
     optionType: typeChar === 'C' ? 'CALL' : 'PUT',
   }
 }
