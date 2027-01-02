@@ -5,6 +5,7 @@ import { BrokerType } from '../types/broker'
 import { describeSkippedRows, skippedRowSummary } from './import'
 import { legacySwapSales } from './legacyCoinbasePro'
 import { groupBy } from './cgt/utils'
+import { coinbaseProFillId } from './executionReference'
 import { formatQuantity } from '../utils/quantity'
 import type { SplitRejectionReason } from './splits/splitDataSource'
 import type { OptionSplitProblem } from './corporateActions/optionSplits'
@@ -107,8 +108,10 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
 
   const conflicts = conflictingCoinbaseProFills(transactions)
   if (conflicts.size) {
-    const affected = transactions.filter(tx => tx.source === BrokerType.COINBASE_PRO &&
-      tx.broker_transaction_id && conflicts.has(tx.broker_transaction_id))
+    const affected = transactions.filter(tx => {
+      const id = coinbaseProFillId(tx)
+      return id && conflicts.has(id)
+    })
     issues.push({
       code: 'COINBASE_PRO_FILL_CONFLICT',
       id: 'coinbase-pro-fill-conflict',

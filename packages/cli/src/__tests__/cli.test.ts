@@ -331,6 +331,28 @@ describe('cgt-visualiser CLI', () => {
       expect((await run(['normalize', file, '-o', join(tmp, 'mixed.csv')])).stderr).toContain(headline)
     })
 
+    it('preserves distinct fills across separate conversions and recognises the original files', async () => {
+      const header = 'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit\n'
+      const first = join(tmp, 'first.csv')
+      const second = join(tmp, 'second.csv')
+      const a = join(tmp, 'a.csv')
+      const b = join(tmp, 'b.csv')
+      const purchase = 'default,1,LINK-GBP,BUY,2024-05-11T10:00:00Z,10,LINK,5,0,-50,GBP\n'
+      writeFileSync(first, header + purchase)
+      writeFileSync(second, header + purchase.replace('default,1', 'default,2') +
+        'default,3,LINK-GBP,SELL,2024-09-11T10:00:00Z,20,LINK,10,0,200,GBP\n')
+      expect((await run(['normalize', first, '-o', a])).code).toBe(0)
+      expect((await run(['normalize', second, '-o', b])).code).toBe(0)
+
+      for (const files of [[a, b], [b, a], [first, b], [a, b, first], [second, first, b, a]]) {
+        const { code, stdout } = await run(['calculate', ...files, ...OFFLINE, '--strict'])
+        const report: CalculateReport = JSON.parse(stdout)
+        expect(report.taxYears[0].netGainOrLossGbp).toBe(100)
+        expect(report.warnings.map(w => w.code)).toEqual(files.length > 2 ? ['OVERLAPPING_ROWS_REMOVED'] : [])
+        expect(code).toBe(files.length > 2 ? 3 : 0)
+      }
+    })
+
     it('counts distinct Coinbase Pro fills at the same price in one file or several', async () => {
       const header = 'portfolio,trade id,product,side,created at,size,size unit,price,fee,total,price/fee/total unit\n'
       const first = 'default,12345,XRP-GBP,BUY,2024-05-14T10:42:20.072Z,100,XRP,1,0,-100,GBP\n'

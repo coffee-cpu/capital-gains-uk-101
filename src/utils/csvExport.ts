@@ -1,5 +1,6 @@
 import { BrokerType } from '../types/broker'
 import { GenericTransaction } from '../types/transaction'
+import { executionReference } from '../lib/executionReference'
 import { isCryptoSource } from '../lib/assetIdentity'
 
 // Generic CSV has no contract terms or short direction. Refuse a partial
@@ -76,7 +77,8 @@ export function transactionsToGenericCSV(transactions: GenericTransaction[]): st
     'isin',
     'asset_class',
     'gross_dividend',
-    'withholding_tax'
+    'withholding_tax',
+    'execution_ref'
   ]
 
   // Sort transactions by date (oldest first)
@@ -111,7 +113,8 @@ export function transactionsToGenericCSV(transactions: GenericTransaction[]): st
       // would freeze a guess (e.g. an unlisted fiat code) as a stated value
       tx.asset_class ?? (isCryptoSource(tx.source) ? 'crypto' : ''),
       tx.grossDividend?.toString() ?? '',
-      withholding?.toString() ?? ''
+      withholding?.toString() ?? '',
+      executionReference(tx) ?? ''
     ]
   })
 

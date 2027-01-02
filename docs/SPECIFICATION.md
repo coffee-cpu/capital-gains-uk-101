@@ -72,7 +72,7 @@ The raw data from a broker file, before anything is calculated. Generated from `
       "description": "Broker or source file name"
     },
     "broker_transaction_id": {
-      "description": "Stable broker reference for matching overlapping exports. Several rows can belong to one execution.",
+      "description": "Stable broker reference for matching overlapping exports. Generic CSV prefixes it with the broker. Several rows can belong to one execution.",
       "type": "string"
     },
     "symbol": {
