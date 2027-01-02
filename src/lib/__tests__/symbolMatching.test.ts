@@ -105,3 +105,24 @@ describe('matchSymbolsByIsin', () => {
     expect(result.conflicts).toEqual([])
   })
 })
+
+describe('matchSymbolsByIsin and ticker changes', () => {
+  it('names a holding by its later ticker, even when the old one has more rows', () => {
+    const base = { source: 'Trading 212', name: null, type: 'BUY' as const, quantity: 1, price: 1, currency: 'USD', total: 1, fee: null, notes: null, isin: 'US60938K1060' }
+    const { transactions } = matchSymbolsByIsin([
+      { ...base, id: 'a-1', symbol: 'FUSE', date: '2021-08-02' },
+      { ...base, id: 'a-2', symbol: 'FUSE', date: '2021-08-03' },
+      { ...base, id: 'a-3', symbol: 'ML', date: '2021-10-04' },
+    ])
+    expect(transactions.map(tx => tx.symbol)).toEqual(['ML', 'ML', 'ML'])
+  })
+
+  it('names a holding by its later ticker when the old one was also used across an ISIN change', () => {
+    const { transactions } = matchSymbolsByIsin([
+      tx('a-1', 'FUSE', 'US36118N1028', 'Trading 212', '2021-03-01'),
+      tx('a-2', 'FUSE', 'US60938K1060', 'Trading 212', '2021-09-22'),
+      tx('a-3', 'ML', 'US60938K1060', 'Trading 212', '2021-12-01', 'SELL'),
+    ])
+    expect(transactions.map(tx => tx.symbol)).toEqual(['ML', 'ML', 'ML'])
+  })
+})

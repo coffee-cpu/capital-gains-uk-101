@@ -27,6 +27,41 @@ async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01
 }
 
 describe('Interactive Brokers option history', () => {
+  it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
+    const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270319C00200000,-1,3,300,0,300')
+    expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, option_type: 'CALL' })
+  })
+
+  it.each([
+    ['MOD   ', 'MOD1  '],
+    ['GOOGL ', 'GOOGL1'], // six characters, so nothing separates it from the expiry
+  ])('closes a %s option sold as the adjusted contract it became, instead of opening a short', async (root, adjusted) => {
+    const result = await calculate(statement('adjusted',
+      `2024-05-05,U123,Call,Buy,${root}241220C00200000,1,1,-100,0,-100`,
+      `2024-10-05,U123,Call,Sell,${adjusted}241220C00200000,-1,3,300,0,300`))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_CLOSE' }, gainOrLossGbp: 200, isIncomplete: false,
+    }])
+    expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
+  })
+
+  it('closes a written option bought back under the ticker its company changed to', async () => {
+    const result = await calculate(statement('rename',
+      '2021-09-08,U123,Put,Sell,FUSE  211119P00012500,-1,3,300,0,300',
+      '2021-10-05,U123,Put,Buy,ML    211119P00012500,1,1,-100,0,-100'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_OPEN' }, gainOrLossGbp: 200, isIncomplete: false,
+    }])
+    expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
+  })
+
+  it('expires an option under the ticker its company changed to, at its original cost', async () => {
+    const result = await calculate(statement('rename', '2022-05-02,U123,Call,Buy,FB    220715C00200000,1,1,-100,0,-100'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_EXPIRED', date: '2022-07-15' }, gainOrLossGbp: -100, isIncomplete: false,
+    }])
+  })
+
   it('expires the combined holding once regardless of file boundaries and import order', async () => {
     const a = statement('a', buy)
     const b = statement('b', second)

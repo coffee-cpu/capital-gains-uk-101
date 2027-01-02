@@ -1,5 +1,6 @@
 import { BrokerType } from '../types/broker'
-import type { GenericTransaction } from '../types/transaction'
+import type { GenericTransaction, TransactionWithHolding } from '../types/transaction'
+import { holdingSymbol } from './assetIdentity'
 
 function isIBOption(tx: GenericTransaction): boolean {
   return tx.source === BrokerType.INTERACTIVE_BROKERS && !!tx.option_type && !!tx.expiration_date
@@ -29,7 +30,7 @@ export function ibStatementRows(rows: GenericTransaction[]): GenericTransaction[
 }
 
 /** A single fill can close an existing position and open the opposite one. */
-function leg(tx: GenericTransaction, quantity: number, opening: boolean): GenericTransaction {
+function leg(tx: TransactionWithHolding, quantity: number, opening: boolean): TransactionWithHolding {
   const buy = tx.type === 'BUY'
   const fraction = quantity / Math.abs(tx.quantity!)
   return {
@@ -51,9 +52,9 @@ function leg(tx: GenericTransaction, quantity: number, opening: boolean): Generi
  * process buys before sales and assignments last, independent of file order.
  */
 export function replayIBOptions(
-  rows: GenericTransaction[],
+  rows: TransactionWithHolding[],
   referenceDate = new Date().toISOString().slice(0, 10)
-): GenericTransaction[] {
+): TransactionWithHolding[] {
   const trades = rows.filter(tx => isIBOption(tx) && !tx.ignored &&
     (tx.type === 'BUY' || tx.type === 'SELL' || tx.type === 'OPTIONS_ASSIGNED'))
   if (trades.length === 0) return rows
@@ -62,17 +63,17 @@ export function replayIBOptions(
     (a.price ?? 0) - (b.price ?? 0) || (a.quantity ?? 0) - (b.quantity ?? 0) || (a.fee ?? 0) - (b.fee ?? 0))
 
   const unknownAssignments = new Set<string>()
-  const positions = new Map<string, { balance: number; last: GenericTransaction }>()
+  const positions = new Map<string, { balance: number; last: TransactionWithHolding }>()
   const tradeSet = new Set(trades)
   const result = rows.filter(tx => !tradeSet.has(tx))
   for (const tx of trades) {
-    const balance = positions.get(tx.symbol)?.balance ?? 0
+    const balance = positions.get(holdingSymbol(tx))?.balance ?? 0
     const quantity = Math.abs(tx.quantity ?? 0)
     if (tx.type === 'OPTIONS_ASSIGNED') {
       // Without a size, we cannot know whether a partial position survived.
       // Suppress the inferred expiry and surface the missing data in Issues.
       if (!quantity) {
-        unknownAssignments.add(tx.symbol)
+        unknownAssignments.add(holdingSymbol(tx))
         result.push(tx)
         continue
       }
@@ -81,7 +82,7 @@ export function replayIBOptions(
       result.push(balance ? { ...tx, quantity: delta } : tx)
       // Missing history cannot turn an assignment into a new open position.
       const remaining = Math.sign(balance) * Math.max(0, Math.abs(balance) - quantity)
-      positions.set(tx.symbol, { balance: remaining, last: tx })
+      positions.set(holdingSymbol(tx), { balance: remaining, last: tx })
       continue
     }
 
@@ -93,15 +94,19 @@ export function replayIBOptions(
     const closing = balance * delta < 0 ? Math.min(quantity, Math.abs(balance)) : 0
     if (closing) result.push(leg(tx, closing, false))
     if (quantity > closing) result.push(leg(tx, quantity - closing, true))
-    positions.set(tx.symbol, { balance: balance + delta, last: tx })
+    positions.set(holdingSymbol(tx), { balance: balance + delta, last: tx })
   }
 
   for (const { balance, last } of positions.values()) {
-    if (unknownAssignments.has(last.symbol)) continue
+    if (unknownAssignments.has(holdingSymbol(last))) continue
     if (!balance || !last.expiration_date || last.expiration_date > referenceDate) continue
     result.push({
       ...last,
       id: `${last.id}-expiry`,
+      // It expired under the ticker the company had by then. Under the old one,
+      // its date would make it look like another company's.
+      symbol: holdingSymbol(last),
+      holding_symbol: undefined,
       name: `${last.underlying_symbol} ${last.option_type} $${last.strike_price} expired`,
       date: last.expiration_date,
       type: 'OPTIONS_EXPIRED',

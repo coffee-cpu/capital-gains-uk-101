@@ -49,6 +49,8 @@ function matchingPrice(tx: GenericTransaction): number | null {
   return tx.price
 }
 
+// Either copy may survive a tie. Include every field that affects the
+// calculation, even when both files have the same execution reference.
 function overlapKey(tx: GenericTransaction, source = tx.source): string {
   return JSON.stringify([
     source, tx.type, tx.date, holdingKey(tx), tx.currency,

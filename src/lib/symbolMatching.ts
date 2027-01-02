@@ -1,4 +1,5 @@
 import { isCryptoasset } from './assetIdentity'
+import { isLaterTicker } from './corporateActions/tickerChanges'
 import type { GenericTransaction } from '../types/transaction'
 
 /** Tickers that refer to one security (same ISIN) and were given one symbol */
@@ -116,9 +117,13 @@ export function matchSymbolsByIsin(transactions: GenericTransaction[]): SymbolMa
     const anchored = candidates.filter(symbol => multiIsinSymbols.has(symbol))
     if (anchored.length > 1) continue
 
+    // A ticker the company has since changed doesn't name the holding, even if
+    // anchored: its rows after the change would be taken for another company's.
+    const current = candidates.filter(symbol => !candidates.some(other => isLaterTicker(symbol, other)))
+
     // Otherwise the most-used ticker wins; then the shorter, then
     // alphabetical, so the choice doesn't depend on import order
-    const symbol = anchored[0] ?? [...candidates].sort((a, b) =>
+    const symbol = anchored.find(ticker => current.includes(ticker)) ?? current.sort((a, b) =>
       (rowsPerSymbol.get(b) ?? 0) - (rowsPerSymbol.get(a) ?? 0) || a.length - b.length || a.localeCompare(b)
     )[0]
     const mergedSymbols = candidates.filter(candidate => candidate !== symbol).sort()

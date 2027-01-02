@@ -950,6 +950,13 @@ describe('Schwab action mapping - share-moving actions', () => {
     expect(tx.ratio).toBe('1:10')
   })
 
+  it('records which kind of split a row is, as the rows can otherwise look the same', () => {
+    const notesOf = (action: string) =>
+      normalizeSchwabTransactions([row(action, { Price: '', Amount: '' })], 'f')[0].notes
+    expect(notesOf('Reverse Split')).toBe('Reverse split')
+    expect(notesOf('Stock Split')).toBe('Stock split')
+  })
+
   it('treats journaled shares as a transfer, not a disposal', () => {
     expect(typeOf('Journaled Shares')).toBe(TransactionType.TRANSFER)
   })

@@ -5,6 +5,8 @@ import type { GenericTransaction } from '../types/transaction'
 // namespaces without making a converted row use broker-specific tax rules.
 // The fixed prefix also preserves leading zeroes in spreadsheet editors.
 const coinbaseProPrefix = 'coinbase-pro:'
+// Register a prefix here when another broker starts providing stable IDs.
+// Unregistered sources deliberately export a blank execution_ref.
 const prefixes = new Map<string, string>([
   [BrokerType.COINBASE, 'coinbase:'],
   [BrokerType.COINBASE_PRO, coinbaseProPrefix],

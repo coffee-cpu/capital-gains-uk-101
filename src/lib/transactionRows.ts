@@ -1,5 +1,6 @@
 import type { CGTCalculationResult } from '../types/cgt'
 import { COMMUNITY_SPLIT_SOURCE } from '../types/broker'
+import { nowCalled } from './assetIdentity'
 import { buildBadgeIndex, buildCGTBadges } from './cgtBadges'
 import { isAcquisition, isDisposal } from './cgt/utils'
 
@@ -7,7 +8,7 @@ import { isAcquisition, isDisposal } from './cgt/utils'
 export function prepareTransactionRows(result: CGTCalculationResult | null) {
   const transactions = result?.transactions ?? []
   const index = buildBadgeIndex(result?.disposals ?? [], result?.section104Pools ?? new Map())
-  const splitDates = new Map(transactions.filter(tx => tx.type === 'STOCK_SPLIT').map(tx => [tx.id, tx.date]))
+  const splitDates = new Map(transactions.filter(tx => tx.type === 'STOCK_SPLIT' || tx.type === 'OPTIONS_STOCK_SPLIT').map(tx => [tx.id, tx.date]))
   const years = new Set<string>()
   let attentionCount = 0
   let fxErrorCount = 0
@@ -28,6 +29,7 @@ export function prepareTransactionRows(result: CGTCalculationResult | null) {
 
     return {
       tx, isRelevant, isIncomplete, foreign, status, needsAttention,
+      nowCalled: nowCalled(tx),
       cgtBadges: buildCGTBadges(tx, index),
       communitySplit: tx.type === 'STOCK_SPLIT' && tx.source === COMMUNITY_SPLIT_SOURCE,
       hasSplit: tx.split_multiplier != null && tx.split_multiplier !== 1 && tx.split_adjusted_quantity != null,
