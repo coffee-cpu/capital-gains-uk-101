@@ -20,6 +20,7 @@ export const genericDefinition: BrokerDefinition = {
       'Required for DIVIDEND/FEE: total',
       'Required for STOCK_SPLIT: split_ratio (e.g., "10:1", "2:1", "1:10" for reverse splits)',
       'Optional: name, total, fee, notes',
+      'Keep execution_ref unchanged on converted transactions. It identifies the broker and trade across files. Leave it blank on new rows.',
       'For dividends with non-zero withholding_tax, include gross_dividend (the amount before tax). For dividends or interest, withholding_tax records tax deducted from the payment. Use the row currency. On separate TAX_ON_DIVIDEND or TAX_ON_INTEREST rows use negative withholding_tax for refunds. Record each deduction only once.',
       'Optional: fee_currency, when the fee was charged in a different currency from the trade (e.g. GBP on a USD trade). Leave it blank when the fee is in the row\'s currency',
       'Optional: isin (12-character ISIN) to match the same security across brokers that use different tickers',

@@ -160,6 +160,8 @@ After editing, check that no row was dropped. Rows with a missing date, or a `ty
 npx -y cgt-visualiser@latest detect transactions.csv --format json   # "transactions" must equal the data row count
 ```
 
+Keep `execution_ref` intact when editing a converted row and leave it blank on new rows. It includes the broker identifier and original trade reference for Trading 212, Coinbase and Coinbase Pro. Regenerate older conversions without these references from the original statements before combining overlapping periods. Keep these identifiers private.
+
 `normalize` refuses files containing options or short sells, because Generic CSV can't represent them. For those, keep calculating from the original files.
 
 Check stderr even when `normalize` succeeds. If it warns about omitted Schwab Stock Plan Activity, include the matching Equity Awards export and run the conversion again.

@@ -1,3 +1,4 @@
+import { coinbaseProFillId, executionReference } from '../lib/executionReference'
 import { feeCurrency } from '../lib/currencies'
 import { holdingKey } from '../lib/assetIdentity'
 import { BrokerType } from '../types/broker'
@@ -26,13 +27,13 @@ export function conflictingCoinbaseProFills(transactions: GenericTransaction[]):
   const firstByLeg = new Map<string, GenericTransaction>()
   const conflicts = new Set<string>()
   for (const tx of transactions) {
-    const id = tx.broker_transaction_id
-    if (tx.source !== BrokerType.COINBASE_PRO || !id) continue
+    const id = coinbaseProFillId(tx)
+    if (!id) continue
     const key = JSON.stringify([id, tx.symbol, tx.type])
     const first = firstByLeg.get(key)
     if (!first) {
       firstByLeg.set(key, tx)
-    } else if (first.quantity !== tx.quantity || first.price !== tx.price ||
+    } else if (first.quantity !== tx.quantity || matchingPrice(first) !== matchingPrice(tx) ||
         first.total !== tx.total || first.fee !== tx.fee || first.currency !== tx.currency) {
       conflicts.add(id)
     }
@@ -40,10 +41,18 @@ export function conflictingCoinbaseProFills(transactions: GenericTransaction[]):
   return conflicts
 }
 
-function overlapKey(tx: GenericTransaction): string {
+// A Coinbase Pro swap without a GBP rate can record a quote token priced
+// in itself with a blank price. Its Generic CSV equivalent uses one.
+function matchingPrice(tx: GenericTransaction): number | null {
+  if (tx.price === null && tx.symbol === tx.currency && tx.quantity != null &&
+      tx.total === tx.quantity && coinbaseProFillId(tx)) return 1
+  return tx.price
+}
+
+function overlapKey(tx: GenericTransaction, source = tx.source): string {
   return JSON.stringify([
-    tx.source, tx.type, tx.date, holdingKey(tx), tx.currency,
-    tx.quantity, tx.price, tx.total, tx.fee, feeCurrency(tx), tx.ratio, tx.isin,
+    source, tx.type, tx.date, holdingKey(tx), tx.currency,
+    tx.quantity, matchingPrice(tx), tx.total, tx.fee, feeCurrency(tx), tx.ratio, tx.isin,
     tx.underlying_symbol, tx.option_type, tx.strike_price, tx.expiration_date, tx.contract_size,
     tx.is_short_sell ?? false, tx.ignored ?? false, tx.incomplete ?? false,
     tx.grossDividend, tx.withholdingTax,
@@ -86,8 +95,8 @@ function* executionGroups(files: RowsByFile): Generator<RowsByFile> {
     }
   }
 
-  // With no conflicting IDs, the largest file count already gives the answer.
-  if (identified.size <= 1) {
+  // With mixed known and missing IDs, prefer retaining the known copies.
+  if (!identified.size || (identified.size === 1 && !unknown.size)) {
     yield files
     return
   }
@@ -133,11 +142,17 @@ export function findOverlappingImports(
   transactions: GenericTransaction[]
 ): { kept: GenericTransaction[]; removed: GenericTransaction[]; overlaps: ImportOverlap[] } {
   const groups = new Map<string, RowsByFile>()
+  let hasConvertedIds = false
+  let hasOriginalIds = false
 
   for (const tx of transactions) {
     const fileId = getImportFileId(tx.id)
     if (fileId === null) continue
 
+    if (tx.broker_transaction_id) {
+      if (tx.source === BrokerType.GENERIC) hasConvertedIds = true
+      else hasOriginalIds = true
+    }
     const key = overlapKey(tx)
     let byFile = groups.get(key)
     if (!byFile) {
@@ -182,6 +197,24 @@ export function findOverlappingImports(
   for (const files of groups.values()) {
     if (files.size < 2) continue
     for (const byFile of executionGroups(files)) removeCopies(byFile)
+  }
+
+  // Match an original export against its conversions only with positive
+  // evidence. Keep the same financial checks as above. First handling each
+  // format separately preserves the fallback for older CSVs without IDs.
+  if (hasConvertedIds && hasOriginalIds) {
+    const byReference = new Map<string, RowsByFile>()
+    for (const tx of transactions) {
+      if (dropped.has(tx)) continue
+      const reference = executionReference(tx)
+      const fileId = getImportFileId(tx.id)
+      if (!reference || !fileId) continue
+      const key = overlapKey(tx, reference)
+      const files = byReference.get(key) ?? new Map<string, GenericTransaction[]>()
+      addRow(files, fileId, tx)
+      byReference.set(key, files)
+    }
+    for (const files of byReference.values()) removeCopies(files)
   }
 
   if (dropped.size === 0) return { kept: transactions, removed: [], overlaps: [] }

@@ -2,6 +2,7 @@ import { GenericTransaction, TransactionType, TransactionTypeValue } from '../..
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
 import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
+import { validExecutionReference } from '../executionReference'
 import { isFiatCurrency } from '../currencies'
 
 /**
@@ -20,6 +21,7 @@ import { isFiatCurrency } from '../currencies'
  * - isin (optional, 12-character ISIN; matches the security across brokers)
  * - gross_dividend, withholding_tax (optional amounts in the row currency)
  * - asset_class (optional: "share" or "crypto"; determines the holding for trades and splits and the SA108 section)
+ * - execution_ref (optional, broker-prefixed ID preserved on conversion)
  * - notes (optional, text)
  */
 
@@ -128,6 +130,9 @@ function normalizeGenericRow(
   const notes = row['notes']?.trim() || null
   const ratio = row['split_ratio']?.trim() || null
 
+  const reference = row['execution_ref']?.trim()
+  if (reference && !validExecutionReference(reference)) return 'invalid execution_ref (keep the original broker prefix and ID)'
+
   const isin = row['isin']?.trim().toUpperCase() || null
   if (isin && !/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)) {
     return `isin "${row['isin']?.trim()}" is not a 12-character ISIN`
@@ -136,6 +141,7 @@ function normalizeGenericRow(
   return {
     id: `${fileId}-${rowIndex}`,
     source: BrokerType.GENERIC,
+    ...(reference && { broker_transaction_id: reference }),
     symbol,
     name,
     date: dateStr,

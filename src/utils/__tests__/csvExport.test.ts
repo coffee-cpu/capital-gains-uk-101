@@ -304,3 +304,72 @@ describe('transactionsToGenericCSV - fee_currency', () => {
     ])
   })
 })
+
+describe('Generic CSV execution references', () => {
+  const row: GenericTransaction = {
+    id: 'a-1', date: '2024-01-01', source: 'Coinbase', symbol: 'LTC', currency: 'GBP',
+    name: null, type: 'BUY', quantity: 2, price: 3, total: 6, fee: 0, notes: null,
+    broker_transaction_id: '001:"ref",123',
+  }
+
+  it('keeps references scoped to the broker and stable after a second conversion', async () => {
+    const { importCSVText } = await import('../../lib/import')
+    const { findOverlappingImports } = await import('../deduplication')
+    const convert = (source: string, file: string) =>
+      importCSVText(transactionsToGenericCSV([{ ...row, source }]), file).transactions[0]
+    const a = convert('Coinbase', 'a')
+    const b = convert('Coinbase Pro', 'b')
+    const c = convert('Trading 212', 'c')
+    expect(a.source).toBe('Generic CSV')
+    expect(new Set([a, b, c].map(tx => tx.broker_transaction_id)).size).toBe(3)
+    expect(transactionsToGenericCSV([a])).toBe(transactionsToGenericCSV([row]))
+    expect(findOverlappingImports([a, b, c, convert('Coinbase', 'd')]).kept).toEqual([a, b, c])
+  })
+
+  it('retains Coinbase Pro conflict warnings after conversion, including mixed original and converted files', async () => {
+    const { importCSVText } = await import('../../lib/import')
+    const { conflictingCoinbaseProFills } = await import('../deduplication')
+    const original = { ...row, source: 'Coinbase Pro', broker_transaction_id: 'LTC-GBP:123' }
+    const again = (total: number) =>
+      importCSVText(transactionsToGenericCSV([{ ...original, total }]), 'f').transactions[0]
+    expect([...conflictingCoinbaseProFills([original, again(7)])]).toEqual(['LTC-GBP:123'])
+    expect([...conflictingCoinbaseProFills([again(6), again(7)])]).toEqual(['LTC-GBP:123'])
+    expect(conflictingCoinbaseProFills([original, again(6)]).size).toBe(0)
+  })
+
+  it('matches an unpriced quote leg across original and converted swaps', async () => {
+    const { importCSVText } = await import('../../lib/import')
+    const { findOverlappingImports, conflictingCoinbaseProFills } = await import('../deduplication')
+    const original = {
+      ...row, source: 'Coinbase Pro', broker_transaction_id: 'LINK-ETH:17', symbol: 'ETH',
+      type: 'SELL' as const, price: null, quantity: 6, total: 6, currency: 'ETH',
+    }
+    const [converted] = importCSVText(transactionsToGenericCSV([original]), 'converted').transactions
+    expect(converted.price).toBe(1)
+    expect(findOverlappingImports([original, converted]).kept).toEqual([original])
+    expect(conflictingCoinbaseProFills([original, converted]).size).toBe(0)
+  })
+
+  it('rejects broken references while accepting a blank reference', async () => {
+    const { importCSVText } = await import('../../lib/import')
+    const result = importCSVText([
+      'date,type,symbol,currency,quantity,price,execution_ref',
+      '2024-01-01,BUY,VOD,GBP,1,2,',
+      '2024-01-01,BUY,VOD,GBP,1,2,trading212:',
+      '2024-01-01,BUY,VOD,GBP,1,2,unknown:123',
+    ].join('\n'), 'file')
+    expect(result.transactions).toHaveLength(1)
+    expect(result.skippedRows.map(s => s.row)).toEqual([3, 4])
+  })
+
+  it('keeps an identified copy when an older conversion has no reference', async () => {
+    const { importCSVText } = await import('../../lib/import')
+    const { findOverlappingImports } = await import('../deduplication')
+    const known = importCSVText(transactionsToGenericCSV([row]), 'b').transactions[0]
+    const old = { ...known, id: 'old-1', broker_transaction_id: undefined }
+    for (const rows of [[old, known], [known, old]]) {
+      expect(findOverlappingImports(rows).kept).toEqual([known])
+      expect(findOverlappingImports([...rows, row]).kept).toHaveLength(1)
+    }
+  })
+})
