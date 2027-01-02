@@ -1,5 +1,5 @@
 import type { TransactionWithHolding } from '../../types/transaction'
-import { holdingSymbol } from '../assetIdentity'
+import { holdingKey, holdingSymbol } from '../assetIdentity'
 import { groupBy, QUANTITY_EPSILON } from '../cgt/utils'
 import { isOptionRow, signedContracts, underlyingOf } from './optionContracts'
 
@@ -38,10 +38,12 @@ export function applyAdjustedContracts(
   const holdings = new Map<string, string>()
 
   const adjustedTrades = trades.filter(tx => /\D\d$/.test(underlyingOf(tx)))
-  for (const [symbol, rows] of groupBy(adjustedTrades, holdingSymbol)) {
+  for (const rows of groupBy(adjustedTrades, holdingKey).values()) {
     const first = rows.reduce((a, b) => (b.date < a.date ? b : a))
+    const symbol = holdingSymbol(first)
     const originalTicker = underlyingOf(first).slice(0, -1)
     const original = trades.filter(tx => tx.date < first.date && underlyingOf(tx) === originalTicker &&
+      (tx.contract_size ?? 1) === (first.contract_size ?? 1) &&
       tx.expiration_date === first.expiration_date && tx.option_type === first.option_type && tx.strike_price === first.strike_price)
 
     if (closedBy(position(original), rows)) {

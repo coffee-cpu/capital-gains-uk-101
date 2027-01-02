@@ -1,6 +1,6 @@
 import { BrokerType } from '../types/broker'
 import type { GenericTransaction, TransactionWithHolding } from '../types/transaction'
-import { holdingSymbol } from './assetIdentity'
+import { holdingKey, holdingSymbol } from './assetIdentity'
 import { applyTickerChanges } from './corporateActions/tickerChanges'
 
 function isIBOption(tx: GenericTransaction): boolean {
@@ -81,13 +81,14 @@ export function replayIBOptions(
   const tradeSet = new Set(trades)
   const result = rows.filter(tx => !tradeSet.has(tx))
   for (const tx of trades) {
-    const balance = positions.get(holdingSymbol(tx))?.balance ?? 0
+    const key = holdingKey(tx)
+    const balance = positions.get(key)?.balance ?? 0
     const quantity = Math.abs(tx.quantity ?? 0)
     if (tx.type === 'OPTIONS_ASSIGNED') {
       // Without a size, we cannot know whether a partial position survived.
       // Suppress the inferred expiry and surface the missing data in Issues.
       if (!quantity) {
-        unknownAssignments.add(holdingSymbol(tx))
+        unknownAssignments.add(key)
         result.push(tx)
         continue
       }
@@ -96,7 +97,7 @@ export function replayIBOptions(
       result.push(balance ? { ...tx, quantity: delta } : tx)
       // Missing history cannot turn an assignment into a new open position.
       const remaining = Math.sign(balance) * Math.max(0, Math.abs(balance) - quantity)
-      positions.set(holdingSymbol(tx), { balance: remaining, last: tx })
+      positions.set(key, { balance: remaining, last: tx })
       continue
     }
 
@@ -108,11 +109,11 @@ export function replayIBOptions(
     const closing = balance * delta < 0 ? Math.min(quantity, Math.abs(balance)) : 0
     if (closing) result.push(leg(tx, closing, false))
     if (quantity > closing) result.push(leg(tx, quantity - closing, true))
-    positions.set(holdingSymbol(tx), { balance: balance + delta, last: tx })
+    positions.set(key, { balance: balance + delta, last: tx })
   }
 
-  for (const { balance, last } of positions.values()) {
-    if (unknownAssignments.has(holdingSymbol(last))) continue
+  for (const [key, { balance, last }] of positions) {
+    if (unknownAssignments.has(key)) continue
     if (!balance || !last.expiration_date || last.expiration_date > referenceDate) continue
     result.push({
       ...expiredContract(last, last.expiration_date),

@@ -1,5 +1,5 @@
 import type { GenericTransaction, TransactionWithHolding } from '../../types/transaction'
-import { holdingKey, isCryptoasset } from '../assetIdentity'
+import { holdingKey, isCryptoasset, OCC_SYMBOL, optionSymbolKey } from '../assetIdentity'
 import { addDaysToISODate } from '../cgt/utils'
 
 /**
@@ -32,9 +32,6 @@ export const TICKER_CHANGES: TickerChange[] = [
  * ticker out of use for longer than this before giving it to someone else.
  */
 const LATE_BOOKING_DAYS = 7
-
-/** An OCC option symbol (Interactive Brokers): the ticker padded to six characters, so with no space after one that long */
-const OCC_SYMBOL = /^([A-Z]+\d?)\s*(\d{6}[CP]\d{8})$/
 
 /** The leading ticker of a share symbol ("FUSE") or contract ("FUSE 11/19/2021 12.50 P") */
 export const tickerOf = (symbol: string) => OCC_SYMBOL.exec(symbol)?.[1] ?? symbol.split(/\s/, 1)[0]
@@ -94,7 +91,8 @@ export function findTickerChanges(
   const symbolsByHolding = new Map<string, Set<string>>()
   for (const tx of transactions) {
     const key = holdingKey(tx)
-    symbolsByHolding.set(key, (symbolsByHolding.get(key) ?? new Set()).add(tx.symbol))
+    const original = tx.option_type ? optionSymbolKey(tx.symbol) : tx.symbol
+    symbolsByHolding.set(key, (symbolsByHolding.get(key) ?? new Set()).add(original))
   }
   const joined = transactions.filter(tx => tx.holding_symbol && symbolsByHolding.get(holdingKey(tx))!.size > 1)
   return byDate(changes)

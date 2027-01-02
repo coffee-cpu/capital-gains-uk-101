@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildPoolBreakdownData } from '../chartData'
 import { importCSVText } from '../import'
 import { findDataIssues } from '../issues'
 import { runPipeline } from '../pipeline'
@@ -27,6 +28,35 @@ async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01
 }
 
 describe('Interactive Brokers option history', () => {
+  it('replays one position across OCC padding differences and overlapping files', async () => {
+    const open = buy.replace('241220', '250620')
+    const close = sale.replace('241220', '250620').replace('GLD   ', 'GLD ')
+    const result = await calculate([
+      ...statement('first', open),
+      ...statement('next', open.replace('GLD   ', 'GLD'), close),
+    ], '2025-07-01')
+    expect(result.dataNotices?.overlappingRows).toHaveLength(1)
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_CLOSE', symbol: 'GLD 250620C00580000' }, gainOrLossGbp: 200,
+    }])
+    expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
+  })
+
+  it('keeps different contract sizes and a share with the same display symbol separate', async () => {
+    const [open, close] = statement('a', buy, sale)
+    const mini = { ...open, id: 'mini', contract_size: 10, price: 2, total: 20 }
+    const share = { ...open, id: 'share', option_type: null, underlying_symbol: null, strike_price: null, expiration_date: null }
+    const result = await calculate([open, mini, share, close], '2024-08-01')
+    expect(result.disposals).toMatchObject([{ gainOrLossGbp: 200, isIncomplete: false }])
+    expect(result.section104Pools.size).toBe(3)
+    const chart = buildPoolBreakdownData(result.section104Pools)
+    expect(chart.data.at(-1)?.costs).toEqual({
+      [open.symbol]: 100,
+      [`${open.symbol} (option ×10)`]: 20,
+      [`${open.symbol} (option per contract)`]: 0,
+    })
+  })
+
   it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
     const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270319C00200000,-1,3,300,0,300')
     expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, option_type: 'CALL' })
@@ -60,6 +90,14 @@ describe('Interactive Brokers option history', () => {
     expect(result.disposals).toMatchObject([{
       disposal: { type: 'OPTIONS_EXPIRED', date: '2022-07-15' }, gainOrLossGbp: -100, isIncomplete: false,
     }])
+  })
+
+  it('does not report a ticker merger just because earlier trades used different padding', async () => {
+    const result = await calculate(statement('rename',
+      '2022-05-02,U123,Call,Buy,FB    220715C00200000,1,1,-100,0,-100',
+      '2022-05-05,U123,Call,Sell,FB 220715C00200000,-1,3,300,0,300'))
+    expect(result.dataNotices?.tickerChanges).toEqual([])
+    expect(result.disposals).toMatchObject([{ gainOrLossGbp: 200 }])
   })
 
   it('keeps the old ticker on an option that expired before the change, with nothing to report', async () => {
@@ -115,7 +153,7 @@ describe('Interactive Brokers option history', () => {
 
   it('does not assume a worthless expiry when an assignment omits the contract count', async () => {
     const assignment = second.replace(',Buy,', ',Assignment,').replace(',1,2,-200', ',,2,-58000')
-    const result = await calculate(statement('a', short, assignment))
+    const result = await calculate(statement('a', short, assignment.replace('GLD   ', 'GLD ')))
     expect(result.transactions.map(tx => tx.type)).toEqual(['OPTIONS_SELL_TO_OPEN', 'OPTIONS_ASSIGNED'])
     expect(result.disposals).toMatchObject([{ isIncomplete: true, gainOrLossGbp: 0 }])
     expect(findDataIssues(result)).toContainEqual(expect.objectContaining({

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { holdingKey } from '../../assetIdentity'
 import { applySection104Pooling } from '../section104Pool'
 import { EnrichedTransaction } from '../../../types/transaction'
 
@@ -393,7 +394,7 @@ describe('Section 104 Pool', () => {
       expect(matchings).toHaveLength(0) // No sells, no matchings
       expect(pools.size).toBe(1)
 
-      const pool = pools.get('CRWV 01/15/2027 110.00 C')!
+      const pool = pools.get(holdingKey(transactions[0]))!
       expect(pool.symbol).toBe('CRWV 01/15/2027 110.00 C')
       expect(pool.quantity).toBe(3)
 
@@ -494,7 +495,7 @@ describe('Section 104 Pool', () => {
       expect(matchings[0].disposal.id).toBe('sell-1')
       expect(matchings[0].quantityMatched).toBe(4)
 
-      const pool = pools.get('GOOGL 01/16/2026 160.00 C')!
+      const pool = pools.get(holdingKey(transactions[0]))!
       expect(pool.quantity).toBe(1) // 2 + 3 - 4 = 1 remaining
 
       // Pool should have average cost per contract

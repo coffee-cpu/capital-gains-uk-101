@@ -52,12 +52,23 @@ export function applySection104Pooling(
   // Group by holding
   const byHolding = groupByHolding(transactions)
 
-  const securities = new Set(transactions.filter(tx => !isCryptoasset(tx)).map(holdingSymbol))
+  // The dashboard indexes series by pool label. Distinguish holdings
+  // that would otherwise overwrite one another in the chart.
+  const labelCounts = new Map<string, number>()
+  for (const [first] of byHolding.values()) {
+    const label = holdingSymbol(first)
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  }
   for (const [key, holdingTransactions] of byHolding) {
     const first = holdingTransactions[0]
-    const symbol = isCryptoasset(first) && securities.has(first.symbol)
-      ? `${first.symbol} (crypto)`
-      : holdingSymbol(first)
+    let symbol = holdingSymbol(first)
+    if (labelCounts.get(symbol)! > 1) {
+      if (first.option_type) {
+        symbol += first.contract_size ? ` (option ×${first.contract_size})` : ' (option per contract)'
+      } else if (isCryptoasset(first)) {
+        symbol += ' (crypto)'
+      }
+    }
     // Sort chronologically
     const sorted = holdingTransactions.sort((a, b) => a.date.localeCompare(b.date))
 

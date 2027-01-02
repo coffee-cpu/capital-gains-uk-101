@@ -23,6 +23,19 @@ describe('resolveOptionSplits', () => {
     expect(unresolved).toEqual([])
   })
 
+  it('adds equivalent strike spellings together and leaves other contract sizes alone', () => {
+    const { adjustments, unresolved } = resolveOptionSplits([
+      buy('a', '2021-06-07', 800, 1),
+      { ...buy('b', '2021-06-08', 800, 1), symbol: 'ACME 09/16/2022 800 C' },
+      { ...buy('mini', '2021-06-09', 800, 3), contract_size: 10 },
+      split('s', '2021-07-20', 200, 5),
+      { ...split('s2', '2021-07-20', 200, 1), symbol: 'ACME 09/16/2022 200 C' },
+    ])
+    expect(unresolved).toEqual([])
+    expect([...adjustments.keys()]).toEqual(['a', 'b'])
+    expect(adjustments.get('b')).toMatchObject({ holdingSymbol: contract(200), multiplier: 4 })
+  })
+
   it('carries a short position over, from rows with a negative quantity', () => {
     const { adjustments } = resolveOptionSplits([trade('a', '2021-06-07', 'OPTIONS_SELL_TO_OPEN', 800, 2), split('s', '2021-07-20', 200, -6)])
     expect(adjustments.get('a')).toMatchObject({ holdingSymbol: contract(200), multiplier: 4 })
