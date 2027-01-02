@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeSchwabTransactions, isOptionsSymbol, parseOptionsSymbol } from '../schwab'
+import type { SkippedRow } from '../../../types/brokerDefinition'
 import { TransactionType } from '../../../types/transaction'
 
 describe('Schwab Parser', () => {
@@ -634,6 +635,36 @@ describe('Schwab Parser', () => {
 
     // Options Trading Tests
     describe('Options Trading', () => {
+      const trade = {
+        Date: '05/11/2024', Action: 'Buy to Open', Symbol: 'ABC 06/20/2025 100.00 C',
+        Quantity: '1', Price: '$10.00', 'Fees & Comm': '$0.65', Amount: '-$1000.65',
+      }
+
+      it.each(['Buy to Open', 'Buy to Close', 'Sell to Open', 'Sell to Close'])(
+        'rejects incomplete %s trades and reports the original row number', Action => {
+          const skipped: SkippedRow[] = []
+          const valid = { ...trade, Action }
+          const bad = [
+            { Price: '$1O.00' }, { Price: '-1' }, { Price: '' }, { Quantity: '' },
+            { Quantity: '-1' }, { Quantity: '1x' }, { Quantity: '1.5' }, { 'Fees & Comm': '1x' },
+            { Amount: '15x' }, { Date: '' }, { Symbol: 'ABC' }, { Symbol: 'ABC 02/30/2025 100 C' },
+            { Symbol: 'ABC 06/20/2025 1.2.3 C' },
+          ]
+          const rows = [valid, ...bad.map(fields => ({ ...valid, ...fields })), { ...valid, Price: '0' }]
+          const result = normalizeSchwabTransactions(rows, 'file', skipped)
+          expect(result.map(t => t.price)).toEqual([10, 0])
+          expect(skipped.map(s => s.row)).toEqual(bad.map((_, index) => index + 3))
+        }
+      )
+
+      it.each(['Expired', 'Assigned', 'Options Frwd Split'])('keeps signed %s rows with no price but checks the quantity', Action => {
+        const skipped: SkippedRow[] = []
+        const event = { ...trade, Action, Price: '', Amount: '', 'Fees & Comm': '' }
+        const rows = ['-1', '1', '', '0', '2x'].map(Quantity => ({ ...event, Quantity }))
+        expect(normalizeSchwabTransactions(rows, 'file', skipped).map(tx => tx.quantity)).toEqual([-1, 1])
+        expect(skipped.map(s => s.row)).toEqual([4, 5, 6])
+      })
+
       it('should normalize Buy to Open options transaction', () => {
         const rows = [
           {

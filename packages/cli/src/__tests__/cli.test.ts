@@ -532,6 +532,19 @@ describe('cgt-visualiser CLI', () => {
       expect(report.taxYears[0]).toMatchObject({ dividends: { grossGbp: 10 }, interest: { grossGbp: 0 } })
     })
 
+    it('fails strict mode for a truncated Schwab option premium', async () => {
+      const file = join(tmp, 'options.csv')
+      writeFileSync(file, [
+        'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+        '05/11/2024,Buy to Open,ABC 06/20/2025 100.00 C,Call,1,$1O.00,$0.65,-$1000.65',
+        '07/20/2024,Sell to Close,ABC 06/20/2025 100.00 C,Call,1,$12.00,$0.65,$1199.35',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', file, ...OFFLINE, '--strict'])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings.find(w => w.code === 'SKIPPED_ROWS')?.message).toMatch(/row 2:.*price/i)
+    })
+
     it('fails strict mode for a malformed IB gross amount used to derive the price', async () => {
       const file = join(tmp, 'ib.csv')
       writeFileSync(file, [
