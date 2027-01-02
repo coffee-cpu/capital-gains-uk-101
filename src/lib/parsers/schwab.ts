@@ -139,7 +139,8 @@ function normalizeSchwabRow(
     if (!contract) return `invalid option symbol "${symbol ?? ''}"`
     if (!quantity || !Number.isSafeInteger(quantity)) return 'option quantity must be a non-zero integer'
     // Events carry signed quantities and may have no premium.
-    const event = type === 'OPTIONS_ASSIGNED' || type === 'OPTIONS_EXPIRED' || type === 'OPTIONS_STOCK_SPLIT'
+    const event = type === TransactionType.OPTIONS_ASSIGNED || type === TransactionType.OPTIONS_EXPIRED ||
+      type === TransactionType.OPTIONS_STOCK_SPLIT
     if (!event && quantity < 0) return 'option trade quantity must be positive'
     if (!event && (price === null || price < 0)) return 'option trade price must be non-negative'
   }
