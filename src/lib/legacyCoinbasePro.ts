@@ -17,7 +17,7 @@ export function legacySwapSales(transactions: GenericTransaction[]): GenericTran
     const match = tx.notes?.match(/^\[Crypto-to-Crypto (Disposal|Acquisition)\] Trade ID:\s*(.*)$/)
     if (!match) continue
     const key = JSON.stringify([tx.source, getImportFileId(tx.id), tx.date, tx.total, match[2]])
-    if (match[1] === 'Acquisition' && tx.type === 'BUY' && tx.fee === 0) purchases.set(key, tx.symbol)
+    if (match[1] === 'Acquisition' && tx.type === 'BUY' && (tx.fee ?? 0) === 0) purchases.set(key, tx.symbol)
     if (match[1] === 'Disposal' && tx.type === 'SELL' && (tx.fee ?? 0) > 0) sales.set(tx, key)
   }
 
