@@ -33,13 +33,16 @@ export const TICKER_CHANGES: TickerChange[] = [
  */
 const LATE_BOOKING_DAYS = 7
 
-/** The leading ticker of a share symbol ("FUSE") or contract ("FUSE 11/19/2021 12.50 P") */
-export const tickerOf = (symbol: string) => symbol.split(/\s/, 1)[0]
+/** An OCC option symbol (Interactive Brokers): the ticker padded to six characters, so with no space after one that long */
+const OCC_SYMBOL = /^([A-Z]+\d?)\s*(\d{6}[CP]\d{8})$/
 
-/** The same share or contract under another ticker. OCC option symbols (Interactive Brokers) pad the ticker to six characters. */
+/** The leading ticker of a share symbol ("FUSE") or contract ("FUSE 11/19/2021 12.50 P") */
+export const tickerOf = (symbol: string) => OCC_SYMBOL.exec(symbol)?.[1] ?? symbol.split(/\s/, 1)[0]
+
+/** The same share or contract under another ticker */
 function withTicker(symbol: string, ticker: string): string {
-  const rest = symbol.slice(tickerOf(symbol).length)
-  return /^\s*\d{6}[CP]\d{8}$/.test(rest) ? ticker.padEnd(6) + rest.trimStart() : ticker + rest
+  const contract = OCC_SYMBOL.exec(symbol)?.[2]
+  return contract ? ticker.padEnd(6) + contract : ticker + symbol.slice(tickerOf(symbol).length)
 }
 
 const byDate = (changes: TickerChange[]) => [...changes].sort((a, b) => a.effective.localeCompare(b.effective))

@@ -40,6 +40,12 @@ describe('applyTickerChanges', () => {
     expect(tx.holding_symbol).toBe('AB    230120C00010000')
   })
 
+  it('reads and writes a root that fills all six characters', () => {
+    const changes = [{ from: 'LONGER', to: 'SHORT', effective: '2022-03-10', note: 'test' }, { from: 'SHORT', to: 'LATEST', effective: '2022-06-10', note: 'test' }]
+    const [tx] = applyTickerChanges([option('LONGER230120C00010000', '2022-01-04')], changes)
+    expect(tx.holding_symbol).toBe('LATEST230120C00010000')
+  })
+
   it('still follows a row a broker books under the old ticker a few days late', () => {
     expect(holdingOf(row({ symbol: 'MID', date: '2022-03-14' }))).toBe('NEW')
   })

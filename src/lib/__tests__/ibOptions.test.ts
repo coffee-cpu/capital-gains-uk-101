@@ -32,10 +32,13 @@ describe('Interactive Brokers option history', () => {
     expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, option_type: 'CALL' })
   })
 
-  it('closes an option sold as the adjusted contract it became, instead of opening a short', async () => {
+  it.each([
+    ['MOD   ', 'MOD1  '],
+    ['GOOGL ', 'GOOGL1'], // six characters, so nothing separates it from the expiry
+  ])('closes a %s option sold as the adjusted contract it became, instead of opening a short', async (root, adjusted) => {
     const result = await calculate(statement('adjusted',
-      '2024-05-05,U123,Call,Buy,MOD   241220C00200000,1,1,-100,0,-100',
-      '2024-10-05,U123,Call,Sell,MOD1  241220C00200000,-1,3,300,0,300'))
+      `2024-05-05,U123,Call,Buy,${root}241220C00200000,1,1,-100,0,-100`,
+      `2024-10-05,U123,Call,Sell,${adjusted}241220C00200000,-1,3,300,0,300`))
     expect(result.disposals).toMatchObject([{
       disposal: { type: 'OPTIONS_SELL_TO_CLOSE' }, gainOrLossGbp: 200, isIncomplete: false,
     }])
