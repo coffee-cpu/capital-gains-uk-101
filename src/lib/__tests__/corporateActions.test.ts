@@ -38,6 +38,18 @@ describe('corporate actions', () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('tests are offline'))
   })
 
+  it('matches equivalent Schwab strikes without changing the reported symbols or rounding nearby strikes', async () => {
+    const { transactions, disposals } = await calculate([
+      ['05/11/2024', 'Buy to Open', 'ABC 06/20/2025 100.50 C', '1', '$10.00', '', '-$1000'],
+      ['05/12/2024', 'Buy to Open', 'ABC 06/20/2025 100.501 C', '1', '$1.00', '', '-$100'],
+      ['07/20/2024', 'Sell to Close', 'ABC  06/20/2025 100.5 C', '1', '$12.00', '', '$1200'],
+    ])
+    expect(disposals).toMatchObject([{
+      disposal: { symbol: 'ABC  06/20/2025 100.5 C' }, isIncomplete: false,
+      allowableCostsGbp: expect.closeTo(contractValueGbp(transactions[0]), 6),
+    }])
+  })
+
   it('matches a long option sold after a 4:1 split at its original cost', async () => {
     const { transactions, disposals, codes } = await calculate([
       ['06/14/2021', 'Buy to Open', 'NVDA 01/21/2022 720.00 C', '3', '$120.00', '$1.98', '-$36001.98'],

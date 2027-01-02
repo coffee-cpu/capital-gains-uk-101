@@ -44,6 +44,7 @@ describe('applyAdjustedContracts', () => {
   it.each([
     ['the original position was closed', [open, trade('x', '2026-07-01', 'OPTIONS_SELL_TO_CLOSE', 'MOD', 2), close]],
     ['the original was opened later', [{ ...open, date: '2026-11-02' }, close]],
+    ['the contract size differs', [open, { ...close, contract_size: 10 }]],
     ['the strike differs', [{ ...open, strike_price: 190, symbol: 'MOD 03/19/2027 190.00 C' }, close]],
     ['the adjusted contract was bought as well as sold', [open, trade('x', '2026-09-01', 'OPTIONS_BUY_TO_OPEN', 'MOD1', 2), close]],
   ])('changes nothing when %s', (_, rows) => {

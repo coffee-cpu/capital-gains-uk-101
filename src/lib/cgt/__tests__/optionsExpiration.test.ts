@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeSchwabTransactions } from '../../parsers/schwab'
+import { holdingKey } from '../../assetIdentity'
 import { calculateCGT } from '../engine'
 import { EnrichedTransaction } from '../../../types/transaction'
 
@@ -56,7 +57,7 @@ describe('Options Expiration', () => {
       symbol: 'NVDA 02/23/2024 1080.00 C', type: 'OPTIONS_EXPIRED', date: '2024-02-23',
     })
     expect(disposal.matchings).toMatchObject([{ rule: 'SECTION_104', quantityMatched: 1 }])
-    expect(result.section104Pools.get(disposal.disposal.symbol)).toMatchObject({
+    expect(result.section104Pools.get(holdingKey(disposal.disposal))).toMatchObject({
       quantity: 0, totalCostGbp: 0,
     })
 

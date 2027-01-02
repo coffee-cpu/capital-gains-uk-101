@@ -1,5 +1,5 @@
 import { TransactionType, type TransactionWithHolding } from '../../types/transaction'
-import { holdingSymbol } from '../assetIdentity'
+import { holdingKey, holdingSymbol, optionSymbolKey } from '../assetIdentity'
 import { groupBy, QUANTITY_EPSILON } from '../cgt/utils'
 import { withinSplitWindow } from '../splits/splitWindow'
 import { isOptionRow, signedContracts, underlyingOf, type OptionRow } from './optionContracts'
@@ -52,15 +52,17 @@ export function resolveOptionSplits(transactions: TransactionWithHolding[]): Opt
     // One underlying's contracts all split together. Match every row against
     // the positions from before, as one strike can become another's old one.
     const first = splits[0]
-    const together = splits.filter(s => s.underlying === first.underlying && withinSplitWindow(s.date, first.date))
+    const sameSplitScope = (tx: OptionRow) => tx.source === first.row.source && underlyingOf(tx) === first.underlying &&
+      (tx.contract_size ?? 1) === (first.row.contract_size ?? 1)
+    const together = splits.filter(s => sameSplitScope(s.row) && withinSplitWindow(s.date, first.date))
     together.forEach(s => splits.splice(splits.indexOf(s), 1))
 
     const placed = together.flatMap(split => {
       const candidates = groupBy(
         trades.filter(({ tx, strike }) => tx.date < split.date && strike !== split.row.strike_price &&
-          tx.source === split.row.source && underlyingOf(tx) === split.underlying &&
+          sameSplitScope(tx) &&
           tx.expiration_date === split.row.expiration_date && tx.option_type === split.row.option_type),
-        trade => trade.symbol
+        trade => optionSymbolKey(trade.symbol)
       )
       const open = [...candidates.values()]
         .map(rows => ({ rows, held: rows.reduce((sum, { tx, multiplier }) => sum + signedContracts(tx) * multiplier, 0) }))
@@ -76,7 +78,7 @@ export function resolveOptionSplits(transactions: TransactionWithHolding[]): Opt
     if (placed.length === 0) continue
 
     // They all split by the same ratio, so if the rows disagree some are wrong
-    const { split: { date, row: { source } }, ratio } = placed[0]
+    const { split: { date }, ratio } = placed[0]
     if (placed.some(move => Math.abs(move.ratio - ratio) > QUANTITY_EPSILON)) {
       placed.forEach(({ split }) => report(split, 'ratio-mismatch'))
       continue
@@ -85,11 +87,11 @@ export function resolveOptionSplits(transactions: TransactionWithHolding[]): Opt
     for (const { split, from } of placed) {
       result.applied.push({ underlying: split.underlying, date: split.date, from, to: holdingSymbol(split.row), ratio })
     }
-    const moves = new Map(placed.map(({ split, from }) => [from, split]))
+    const moves = new Map(placed.map(({ split, from }) => [optionSymbolKey(from), split]))
     for (const trade of trades) {
       const { tx } = trade
-      const split = moves.get(trade.symbol)
-      if (tx.source !== source || underlyingOf(tx) !== first.underlying) continue
+      if (!sameSplitScope(tx)) continue
+      const split = moves.get(optionSymbolKey(trade.symbol))
       if (tx.date >= (split?.date ?? date) || tx.expiration_date < date) continue
 
       trade.strike = split?.row.strike_price ?? Math.round(trade.strike / ratio * 100) / 100
@@ -124,7 +126,8 @@ function splitEvents(options: OptionRow[]): SplitEvent[] {
     .sort((a, b) => a.date.localeCompare(b.date))
   const events: SplitEvent[] = []
   for (const row of rows) {
-    const same = events.find(e => holdingSymbol(e.row) === holdingSymbol(row) && withinSplitWindow(e.date, row.date))
+    const same = events.find(e => e.row.source === row.source &&
+      holdingKey(e.row) === holdingKey(row) && withinSplitWindow(e.date, row.date))
     if (same) same.added += row.quantity!
     else events.push({ row, underlying: underlyingOf(row), date: row.date, added: row.quantity! })
   }

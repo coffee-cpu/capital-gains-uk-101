@@ -53,6 +53,26 @@ export function nowCalled(tx: TransactionWithHolding): string | null {
   return holdingSymbol(tx) === tx.symbol ? null : holdingSymbol(tx)
 }
 
+/** An OCC option symbol (Interactive Brokers): the ticker padded to six characters, so with no space after one that long */
+export const OCC_SYMBOL = /^([A-Z]+\d?)\s*(\d{6}[CP]\d{8})$/
+
+/**
+ * Compare the contract after any ticker change or split. The original strike
+ * on the row can predate a split. Preserve the broker's notation and digits,
+ * ignoring OCC padding and insignificant zeroes in a Schwab strike.
+ */
+export function optionSymbolKey(symbol: string): string {
+  const occ = OCC_SYMBOL.exec(symbol)
+  if (occ) return occ[1] + occ[2]
+  const schwab = /^([A-Z]+\d?)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d+(?:\.\d+)?)\s+([CP])$/.exec(symbol)
+  if (!schwab) return symbol
+  const [, ticker, expiry, strike, side] = schwab
+  const [whole, fraction] = strike.split('.')
+  const decimals = fraction?.replace(/0+$/, '')
+  const price = whole.replace(/^0+(?=\d)/, '') + (decimals ? '.' + decimals : '')
+  return [ticker, expiry, price, side].join(' ')
+}
+
 /**
  * Internal identity after ticker resolution. Keep ordinary stock keys
  * unchanged and reserve prefixes so even a literal "crypto:ETH" ticker
@@ -60,6 +80,8 @@ export function nowCalled(tx: TransactionWithHolding): string | null {
  */
 export function holdingKey(tx: TransactionWithHolding): string {
   const symbol = holdingSymbol(tx)
+  // IB quotes per contract. Schwab quotes per share with a multiplier.
+  if (tx.option_type) return `option:${tx.contract_size ?? 1}:${optionSymbolKey(symbol)}`
   if (isCryptoasset(tx)) return `crypto:${symbol}`
-  return /^(crypto|security):/.test(symbol) ? `security:${symbol}` : symbol
+  return /^(crypto|security|option):/.test(symbol) ? `security:${symbol}` : symbol
 }
