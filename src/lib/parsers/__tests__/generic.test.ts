@@ -420,6 +420,19 @@ describe('Generic CSV Parser - number and date validation', () => {
     }
   )
 
+  it.each(['TRANSFER', 'STOCK_SPLIT'])('checks optional numbers on %s rows when supplied', type => {
+    const skipped: SkippedRow[] = []
+    const base = row({ type, quantity: '', price: '', split_ratio: '2:1' })
+    const result = normalizeGenericTransactions([
+      base, { ...base, quantity: '10 shares' }, { ...base, price: '£1O' },
+    ], 'f', skipped)
+    expect(result).toHaveLength(1)
+    expect(skipped).toEqual([
+      { row: 3, reason: expect.stringContaining('quantity') },
+      { row: 4, reason: expect.stringContaining('price') },
+    ])
+  })
+
   it('accepts explicit dividend and tax amounts without a total, but checks supplied fields', () => {
     const skipped: SkippedRow[] = []
     const dividend = row({ type: 'DIVIDEND', gross_dividend: '20', total: '' })
