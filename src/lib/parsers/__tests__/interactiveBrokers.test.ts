@@ -850,6 +850,8 @@ describe('Interactive Brokers Parser', () => {
       ['Buy', 'Quantity', '9007199254740992', 'Quantity'],
       ['Assignment', 'Date', '2025-04-31', 'date'],
       ['Assignment', 'Symbol', '-', 'symbol'],
+      ['Assignment', 'Symbol', 'GLD', 'trade side'],
+      ['Buy', 'Symbol', 'BRK B 250620C00400000', 'unsupported'],
       ['Assignment', 'Gross Amount ', '1O0', 'Gross Amount'],
       ['Assignment', 'Commission', '-1x', 'Commission'],
     ])('reports invalid %s %s "%s" before replay', (side, field, value, reason) => {
@@ -861,6 +863,17 @@ describe('Interactive Brokers Parser', () => {
       const skipped: SkippedRow[] = []
       expect(normalizeInteractiveBrokersTransactions([row], 'file', skipped)).toEqual([])
       expect(skipped).toMatchObject([{ reason: expect.stringContaining(reason) }])
+    })
+
+    it('does not invent a purchase for an assignment with only a share ticker', () => {
+      const skipped: SkippedRow[] = []
+      const rows = ['-', '58000'].map(amount => createIBRow({
+        Section: 'Transaction History', RowType: 'Data', Date: '2024-06-20',
+        'Transaction Type': 'Assignment', Symbol: 'GLD', Quantity: '-100', 'Gross Amount ': amount,
+      }))
+      expect(normalizeInteractiveBrokersTransactions(rows, 'f', skipped)).toEqual([])
+      expect(skipped).toHaveLength(2)
+      for (const row of skipped) expect(row.reason).toContain('trade side')
     })
 
     it('allows leap-day contracts, signed assignments without proceeds and fractional shares', () => {

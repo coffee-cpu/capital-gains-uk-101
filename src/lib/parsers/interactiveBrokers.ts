@@ -141,7 +141,7 @@ function parseIBOptionsSymbol(symbol: string): ParsedIBOptionsSymbol | SkippedRo
   const match = OCC_SYMBOL.exec(symbol)
   if (!match) {
     if (/\d{6}[CP][A-Z0-9]{8}$/i.test(symbol) || /\s+\d{6}(?:[CP]\d+|[A-Z]\d{8})$/i.test(symbol)) {
-      return { reason: 'invalid option symbol' }
+      return { reason: 'invalid or unsupported option symbol' }
     }
     return null
   }
@@ -395,12 +395,18 @@ function normalizeTradeRow(
   const parsed = parseIBOptionsSymbol(symbol)
   if (parsed && 'reason' in parsed) return { reason: `${trade} has an ${parsed.reason}` }
 
+  // A share leg needs a side. Assignment alone doesn't tell us whether
+  // the shares were bought or sold, and the quantity may be unsigned.
+  if (assignment && !parsed) {
+    return { reason: `${trade} has no option contract or explicit trade side. Check the underlying share trade against the statement.` }
+  }
+
   // Keep an assignment with an unknown count. Replay needs the row to
   // suppress a guessed expiry and report IB_OPTION_HISTORY.
   const rawQuantity = parseTradeNumber(row['Quantity'])
   const validCount = !parsed || Number.isSafeInteger(rawQuantity)
   const quantity = rawQuantity && validCount ? Math.abs(rawQuantity) : null
-  if (quantity === null && !(assignment && parsed)) {
+  if (quantity === null && !assignment) {
     return { reason: `${trade} requires a non-zero ${parsed ? 'integer ' : ''}Quantity` }
   }
   const rawGross = (row['Gross Amount '] || row['Gross Amount'])?.trim()
@@ -422,33 +428,24 @@ function normalizeTradeRow(
   // The side is explicit even when a sale's quantity is unsigned. Only
   // opening vs closing depends on trades in other statements.
   const side = transactionType === 'Sell' ? TransactionType.SELL : TransactionType.BUY
-  if (parsed) {
-    return {
-      ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
-      symbol,
-      type: assignment ? TransactionType.OPTIONS_ASSIGNED : side,
-      quantity,
-      price,
-      total,
-      fee: commission || null,
-      notes: assignment ? 'Options Assignment' : null,
-      underlying_symbol: parsed.underlying,
-      option_type: parsed.optionType,
-      strike_price: parsed.strikePrice,
-      expiration_date: parsed.expirationDate,
-      // IB Gross Amount already includes the 100-share contract multiplier, so don't set contract_size
-    }
-  }
-
-  return {
+  const tradeRow = {
     ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
     symbol,
-    type: side,
+    type: assignment ? TransactionType.OPTIONS_ASSIGNED : side,
     quantity,
     price,
     total,
     fee: commission || null,
     notes: assignment ? 'Options Assignment' : null,
+  }
+  if (!parsed) return tradeRow
+  // IB Gross Amount already includes the multiplier, so omit contract_size.
+  return {
+    ...tradeRow,
+    underlying_symbol: parsed.underlying,
+    option_type: parsed.optionType,
+    strike_price: parsed.strikePrice,
+    expiration_date: parsed.expirationDate,
   }
 }
 
