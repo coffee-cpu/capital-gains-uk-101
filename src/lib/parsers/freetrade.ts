@@ -1,6 +1,6 @@
 import type { SkippedRow } from '../../types/brokerDefinition'
 import { parseRowAmounts, parseTradeNumber } from './tradeAmounts'
-import { GenericTransaction, TransactionType } from '../../types/transaction'
+import { GenericTransaction, parseRatioMultiplier, TransactionType } from '../../types/transaction'
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { parseISODate, parseNumber } from './parsingUtils'
 
@@ -36,10 +36,12 @@ function normalizeFreetradeRow(row: RawCSVRow, fileId: string, rowIndex: number)
   const ticker = row['Ticker']?.trim()
   const isin = row['ISIN']?.trim().toUpperCase()
 
+  if (type === 'MONTHLY_STATEMENT' || type === 'TAX_CERTIFICATE') return null
+
   // Parse date from timestamp (ISO format: 2025-11-01T00:00:00.000Z)
   const date = parseFreetradeDate(timestamp)
   if (!date) {
-    return null // Skip rows with invalid dates
+    return `invalid date "${timestamp ?? ''}"`
   }
 
   // Handle different transaction types
@@ -53,12 +55,6 @@ function normalizeFreetradeRow(row: RawCSVRow, fileId: string, rowIndex: number)
     return parseTransferTransaction(row, fileId, rowIndex, date, type)
   } else if (type === 'STOCK_SPLIT') {
     return parseStockSplitTransaction(row, fileId, rowIndex, date, title, ticker, isin)
-  }
-
-  // Skip known non-transaction types (metadata, not actual transactions)
-  const NON_TRANSACTION_TYPES = ['MONTHLY_STATEMENT', 'TAX_CERTIFICATE']
-  if (NON_TRANSACTION_TYPES.includes(type)) {
-    return null
   }
 
   // Return UNKNOWN for unrecognized transaction types
@@ -167,12 +163,26 @@ function parseDividendTransaction(
   title: string,
   ticker: string,
   isin: string
-): GenericTransaction | null {
-  const netAmount = parseNumber(row['Dividend Net Distribution Amount']) || null
-  const grossAmount = parseNumber(row['Dividend Gross Distribution Amount']) || null
-  const withheldTax = parseNumber(row['Dividend Withheld Tax Amount']) || null
+): GenericTransaction | string {
+  const grossAmount = parseTradeNumber(row['Dividend Gross Distribution Amount'])
+  if (grossAmount === undefined) return 'DIVIDEND requires a valid Dividend Gross Distribution Amount'
+  const net = parseTradeNumber(row['Dividend Net Distribution Amount'])
+  const tax = parseTradeNumber(row['Dividend Withheld Tax Amount'])
+  const quantity = parseTradeNumber(row['Dividend Eligible Quantity']) ?? null
+  if (row['Dividend Net Distribution Amount']?.trim() && net === undefined) return 'invalid Dividend Net Distribution Amount'
+  if (row['Dividend Withheld Tax Amount']?.trim() && tax === undefined) return 'invalid Dividend Withheld Tax Amount'
+  if (row['Dividend Eligible Quantity']?.trim() && quantity === null) return 'invalid Dividend Eligible Quantity'
+
+  // Prefer the stated figures. Separately rounded amounts can differ by a penny.
+  if (net !== undefined && (Math.abs(net) > Math.abs(grossAmount) || (net !== 0 && Math.sign(net) !== Math.sign(grossAmount)))) {
+    return 'inconsistent dividend gross and net amounts'
+  }
+  const withheldTax = tax ?? (net === undefined ? null : grossAmount - net)
+  const netAmount = net ?? grossAmount - (withheldTax ?? 0)
+  if (Math.abs(grossAmount - netAmount - (withheldTax ?? 0)) > 0.01 + 1e-9) {
+    return 'inconsistent dividend gross, net and withholding amounts'
+  }
   const accountCurrency = row['Account Currency']?.trim() || 'GBP'
-  const quantity = parseNumber(row['Dividend Eligible Quantity']) || null
 
   const notes = []
   if (isin) notes.push(`ISIN: ${isin}`)
@@ -199,7 +209,7 @@ function parseDividendTransaction(
     ignored: false,
     // SA106 dividend withholding fields
     grossDividend: grossAmount,
-    withholdingTax: withheldTax,
+    withholdingTax: withheldTax || null,
   }
 }
 
@@ -211,8 +221,9 @@ function parseInterestTransaction(
   fileId: string,
   rowIndex: number,
   date: string
-): GenericTransaction | null {
-  const totalAmount = parseNumber(row['Total Amount']) || null
+): GenericTransaction | string {
+  const totalAmount = parseTradeNumber(row['Total Amount'])
+  if (totalAmount === undefined) return 'INTEREST_FROM_CASH requires a valid Total Amount'
   const accountCurrency = row['Account Currency']?.trim() || 'GBP'
 
   return {
@@ -277,12 +288,25 @@ function parseStockSplitTransaction(
   title: string,
   ticker: string,
   isin: string
-): GenericTransaction | null {
-  const fromShares = parseNumber(row['Stock Split Rate of Share Outturn From']) || null
-  const toShares = parseNumber(row['Stock Split Rate of Share Outturn To']) || null
+): GenericTransaction | string {
+  if (!ticker) return 'STOCK_SPLIT requires a ticker'
+  const from = row['Stock Split Rate of Share Outturn From']?.trim()
+  const to = row['Stock Split Rate of Share Outturn To']?.trim()
 
-  // Create ratio string in "new:old" format
-  const ratio = fromShares && toShares ? `${toShares}:${fromShares}` : null
+  // Keep missing ratios for automatic lookup. Never apply a numeric prefix
+  // of a malformed field to earlier trades.
+  let ratio: string | null = null
+  if (from || to) {
+    const oldShares = parseTradeNumber(from)
+    const newShares = parseTradeNumber(to)
+    if (oldShares === undefined || newShares === undefined) return 'invalid stock split ratio'
+    ratio = `${newShares}:${oldShares}`
+    try {
+      parseRatioMultiplier(ratio)
+    } catch {
+      return 'invalid stock split ratio'
+    }
+  }
 
   const notes = []
   if (isin) notes.push(`ISIN: ${isin}`)

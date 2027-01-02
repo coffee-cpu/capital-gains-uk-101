@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeFreetradeTransactions } from '../freetrade'
+import type { SkippedRow } from '../../../types/brokerDefinition'
 import { TransactionType } from '../../../types/transaction'
 
 describe('Freetrade Parser', () => {
@@ -85,6 +86,58 @@ describe('Freetrade Parser', () => {
       expect(result[0].quantity).toBe(20.0)
       expect(result[0].price).toBe(125.0)
       expect(result[0].total).toBe(2500.0)
+    })
+
+    it('reports unreadable splits, income and dates with original row numbers', () => {
+      const base = { Timestamp: '2024-05-01', Ticker: 'ABC' }
+      const split = { ...base, Type: 'STOCK_SPLIT', 'Stock Split Rate of Share Outturn From': '1' }
+      const dividend = { ...base, Type: 'DIVIDEND', 'Dividend Gross Distribution Amount': '100' }
+      const rows = [
+        { Type: 'TAX_CERTIFICATE' },
+        { ...base, Type: 'ORDER', Timestamp: '2024-02-31' },
+        { ...split, 'Stock Split Rate of Share Outturn To': '2O' },
+        { ...split, 'Stock Split Rate of Share Outturn To': '0' },
+        { ...split, 'Stock Split Rate of Share Outturn To': '-1' },
+        { ...dividend, 'Dividend Gross Distribution Amount': '1O0' },
+        { ...dividend, 'Dividend Net Distribution Amount': '8S' },
+        { ...dividend, 'Dividend Withheld Tax Amount': '1x' },
+        { ...dividend, 'Dividend Eligible Quantity': '2x' },
+        { ...base, Type: 'INTEREST_FROM_CASH', 'Total Amount': '1O' },
+        { ...base, Type: 'INTEREST_FROM_CASH', 'Total Amount': '' },
+        { ...base, Type: 'DIVIDEND' },
+      ]
+      const skipped: SkippedRow[] = []
+      expect(normalizeFreetradeTransactions(rows, 'f', skipped)).toEqual([])
+      expect(skipped.map(s => s.row)).toEqual(rows.slice(1).map((_, i) => i + 3))
+      expect(skipped[0].reason).toContain('date')
+      expect(skipped[1].reason).toContain('split')
+    })
+
+    it('uses the difference for missing withholding and checks supplied amounts to a penny', () => {
+      const dividend = {
+        Timestamp: '2024-05-01', Type: 'DIVIDEND', Ticker: 'ABC',
+        'Dividend Gross Distribution Amount': '100', 'Dividend Net Distribution Amount': '85',
+      }
+      const skipped: SkippedRow[] = []
+      const rows = [dividend, { ...dividend, 'Dividend Withheld Tax Amount': '15.01' },
+        { ...dividend, 'Dividend Withheld Tax Amount': '10' }, { ...dividend, 'Dividend Net Distribution Amount': '105' }]
+      expect(normalizeFreetradeTransactions(rows, 'f', skipped)).toMatchObject([
+        { withholdingTax: 15 }, { withholdingTax: 15.01 },
+      ])
+      expect(skipped.map(s => s.row)).toEqual([4, 5])
+    })
+
+    it('keeps zero income, reverse splits and a missing ratio for split lookup', () => {
+      const base = { Timestamp: '2024-05-01', Ticker: 'ABC' }
+      const rows = [
+        { ...base, Type: 'DIVIDEND', 'Dividend Gross Distribution Amount': '0', 'Dividend Net Distribution Amount': '0' },
+        { ...base, Type: 'INTEREST_FROM_CASH', 'Total Amount': '0' },
+        { ...base, Type: 'STOCK_SPLIT', 'Stock Split Rate of Share Outturn From': '10', 'Stock Split Rate of Share Outturn To': '1' },
+        { ...base, Type: 'STOCK_SPLIT' },
+      ]
+      expect(normalizeFreetradeTransactions(rows, 'f')).toMatchObject([
+        { grossDividend: 0, total: 0 }, { total: 0 }, { ratio: '1:10' }, { ratio: null, incomplete: true },
+      ])
     })
 
     it('should normalize a DIVIDEND transaction', () => {
