@@ -10,6 +10,7 @@ const coinbaseProPrefix = 'coinbase-pro:'
 const prefixes = new Map<string, string>([
   [BrokerType.COINBASE, 'coinbase:'],
   [BrokerType.COINBASE_PRO, coinbaseProPrefix],
+  [BrokerType.FREETRADE, 'freetrade:'],
   [BrokerType.TRADING212, 'trading212:'],
 ])
 
