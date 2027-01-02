@@ -35,7 +35,7 @@ Single-page application: React + TypeScript + Vite.
 
 ```
 CSV import → broker detection → parsing (GenericTransaction) → deduplication → auto-fetched stock splits
-→ ISIN symbol matching → enrichment (splits → FX → tax year) → CGT matching → UI / PDF / CLI output
+→ ISIN symbol matching → ticker changes and adjusted contracts → missing split ratios → enrichment (splits → FX → tax year) → CGT matching → UI / PDF / CLI output
 ```
 
 - **Broker detection** (`src/lib/brokerDetector.ts`) checks the headers against the broker definitions in `src/config/brokers/`, in priority order.
@@ -43,7 +43,10 @@ CSV import → broker detection → parsing (GenericTransaction) → deduplicati
 - **Deduplication** (`src/utils/deduplication.ts`) drops rows repeated across overlapping exports from the same broker, and Schwab Stock Plan Activity rows superseded by an Equity Awards file.
 - **Auto-fetched splits** (`src/lib/splits/`): stock split rows from community data, added for shares the user holds when the setting is on. They are not stored.
 - **ISIN symbol matching** (`src/lib/symbolMatching.ts`) gives one symbol to a security that brokers list under different tickers.
-- **Enrichment** (`src/lib/enrichment/`) adds computed fields without changing the parsed ones.
+- **Ticker changes** (`src/lib/corporateActions/tickerChanges.ts`): a dated list of companies that were renamed with their shares unchanged. Earlier rows, including options, get a `holding_symbol` with the current ticker. Takeovers for cash or another company's shares don't belong in the list, as they can be disposals.
+- **Adjusted option contracts** (`src/lib/corporateActions/adjustedContracts.ts`): a position closed under an adjusted contract (e.g. MOD opened, MOD1 sold) keeps its original cost. Not treating the change of terms as a disposal is this project's interpretation: the holder gives nothing up and is paid nothing, but HMRC's manual has no page on it. Each match is reported as a warning. Broker rows don't date the change, so contracts under the old ticker bought after it, but before the first trade under the new one, are wrongly included.
+- **Missing split ratios** (`src/lib/splits/inferSplitRatios.ts`): a Schwab stock split without a ratio, which no other record covers, gets (held + added) / held. Only whole ratios, 3:2, 4:3 and 5:4 are accepted. It is left alone when the shares held are in doubt: the history is incomplete, an earlier split has no ratio, or the holding has Equity Awards rows, as vested shares moved to the brokerage account are in both files.
+- **Enrichment** (`src/lib/enrichment/`) adds computed fields without changing the parsed ones. Option splits (`src/lib/corporateActions/optionSplits.ts`) are applied here when the strikes and the quantities give the same ratio. Every earlier contract on that underlying at the same broker is restated, so a strike traded before the split isn't pooled with the same strike created by it.
 - **CGT matching** (`src/lib/cgt/`) applies the matching rules and builds disposal records and tax year summaries.
 
 `runPipeline` in `src/lib/pipeline.ts` runs every step after parsing. The web app and the CLI both call it.
@@ -289,6 +292,7 @@ IDs follow `${fileId}-${rowIndex}`; see CLAUDE.md for the exceptions.
 
 | Pass | Fields |
 |---|---|
+| Ticker changes, and option splits in pass 1 | `holding_symbol` (only when it differs from `symbol`) |
 | 1. Stock splits | `split_adjusted_quantity`, `split_adjusted_price`, `split_multiplier`, `applied_splits` |
 | 2. FX conversion | `fx_rate` (units of currency per £1), `price_gbp`, `split_adjusted_price_gbp`, `value_gbp`, `fee_gbp`, `fx_source`, `fx_error`, `grossDividend_gbp`, `withholdingTax_gbp` |
 | 3. Tax year | `tax_year` |

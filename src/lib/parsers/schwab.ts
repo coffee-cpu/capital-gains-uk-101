@@ -4,6 +4,9 @@ import { GenericTransaction, TransactionType, TransactionTypeValue } from '../..
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { calculateTotal, parseUSDate } from './parsingUtils'
 
+/** Marks a "Stock Split" row, whose quantity is the shares added */
+export const FORWARD_SPLIT_NOTE = 'Stock split'
+
 /**
  * Parsed options symbol data
  */
@@ -180,7 +183,10 @@ function normalizeSchwabRow(
         ? 'Stock Plan Activity'
         : isNraTaxAdj
           ? 'NRA Tax Adj'
-          : null,
+          : type === TransactionType.STOCK_SPLIT
+            // Their rows can otherwise look the same (see inferSplitRatios)
+            ? action?.toLowerCase() === 'reverse split' ? 'Reverse split' : FORWARD_SPLIT_NOTE
+            : null,
     incomplete: isIncompleteStockPlanActivity,
     ignored: isIncompleteStockPlanActivity, // Ignore Stock Plan Activity without price
     is_short_sell: isShortSell || undefined,
@@ -308,8 +314,9 @@ function parseSchwabStockSplitRatio(description: string | undefined): string | n
  */
 export function isOptionsSymbol(symbol: string): boolean {
   if (!symbol) return false
-  // Match pattern: SYMBOL MM/DD/YYYY STRIKE C/P
-  const optionsPattern = /^[A-Z]+\s+\d{2}\/\d{2}\/\d{4}\s+[\d.]+\s+[CP]$/
+  // Match pattern: SYMBOL MM/DD/YYYY STRIKE C/P. A contract adjusted after a
+  // corporate action has a digit after the ticker, e.g. MOD1.
+  const optionsPattern = /^[A-Z]+\d?\s+\d{2}\/\d{2}\/\d{4}\s+[\d.]+\s+[CP]$/
   return optionsPattern.test(symbol.trim())
 }
 
@@ -324,7 +331,7 @@ export function parseOptionsSymbol(symbol: string): ParsedOptionsSymbol | null {
   if (!symbol) return null
 
   // Match pattern: SYMBOL MM/DD/YYYY STRIKE C/P
-  const match = symbol.trim().match(/^([A-Z]+)\s+(\d{2})\/(\d{2})\/(\d{4})\s+([\d.]+)\s+([CP])$/)
+  const match = symbol.trim().match(/^([A-Z]+\d?)\s+(\d{2})\/(\d{2})\/(\d{4})\s+([\d.]+)\s+([CP])$/)
   if (!match) return null
 
   const [, underlying, month, day, year, strikeStr, typeChar] = match

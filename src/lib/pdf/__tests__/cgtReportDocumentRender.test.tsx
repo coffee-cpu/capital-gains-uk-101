@@ -194,6 +194,13 @@ describe('CGT report document', () => {
     expect(lines).not.toContain('year.csv')
   })
 
+  it('says what a sold holding is called now when a split or ticker change renamed it', () => {
+    const renamed = tx({ symbol: 'FUSE', holding_symbol: 'ML' })
+    expect(render([record(renamed, [matching(renamed, 10, 20)])])).toContain('FUSE (now ML)')
+    const ordinary = tx({ symbol: 'ABC' })
+    expect(render([record(ordinary, [matching(ordinary, 10, 20)])])).toContain('ABC')
+  })
+
   it('always ends with the disclaimer', () => {
     expect(render([])).toContain(REPORT_DISCLAIMER)
   })

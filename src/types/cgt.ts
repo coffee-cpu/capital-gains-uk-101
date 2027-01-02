@@ -240,6 +240,8 @@ export interface DataNotices {
    * followed the other and the rows stayed in one pool.
    */
   tickerConflicts?: { symbol: string; isins: string[]; pooledSeparately: boolean }[]
+  /** Ticker changes that put rows under the old and new tickers into one holding */
+  tickerChanges?: { from: string; to: string; effective: string; transactionIds: string[] }[]
   /** Generic rows missing an asset class where the ticker has both tokens and securities */
   ambiguousAssetRows?: { id: string; symbol: string }[]
   /**
@@ -250,6 +252,15 @@ export interface DataNotices {
    * after the split don't line up.
    */
   splitsWithoutRatio?: { id: string; symbol: string; date: string; source: string }[]
+  /** Stock split rows without a ratio whose ratio was worked out from the shares held and added */
+  inferredSplitRatios?: { id: string; symbol: string; date: string; ratio: string; held: number; added: number }[]
+  /** Option split rows that couldn't be tied to one open position, so weren't applied */
+  optionSplitsNotApplied?: {
+    id: string; symbol: string; date: string; source: string
+    reason: 'no-open-position' | 'ratio-mismatch' | 'ambiguous'
+  }[]
+  /** Option positions matched with the adjusted contract they became (e.g. MOD1), at the original cost */
+  adjustedContracts?: { from: string; to: string; transactionIds: string[] }[]
   /** Whether community split data was looked up (the auto-splits setting) */
   autoSplits?: boolean
   /** Years of community split data that could not be downloaded or read from the cache */

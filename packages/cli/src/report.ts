@@ -1,4 +1,4 @@
-import { holdingKey } from '../../../src/lib/assetIdentity'
+import { holdingKey, nowCalled } from '../../../src/lib/assetIdentity'
 import { CGTCalculationResult, DisposalRecord, Section104Pool, TaxYearSummary } from '../../../src/types/cgt'
 import { FXSource, FXSourceAttributions } from '../../../src/types/fxSource'
 import { BrokerType } from '../../../src/types/broker'
@@ -133,6 +133,8 @@ export interface DisposalReport {
   date: string
   taxYear: string
   symbol: string
+  /** The holding's symbol in section104Pools, when a ticker change or option split made it differ from symbol */
+  holdingSymbol?: string
   /** Split-adjusted quantity used for matching */
   quantity: number
   proceedsGbp: number
@@ -383,6 +385,10 @@ function toDisposalReport(
     gainOrLossGbp: money(record.gainOrLossGbp),
     rules,
     incomplete: record.isIncomplete,
+  }
+  const holding = nowCalled(tx)
+  if (holding) {
+    report.holdingSymbol = holding
   }
   if (record.unmatchedQuantity && record.unmatchedQuantity > QUANTITY_EPSILON) {
     report.unmatchedQuantity = quantity(record.unmatchedQuantity)

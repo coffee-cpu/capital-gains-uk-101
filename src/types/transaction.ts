@@ -73,6 +73,9 @@ export type GenericTransaction = z.infer<typeof GenericTransactionSchema>
  * Enriched Transaction Schema - computed attributes added in browser
  */
 export const EnrichedTransactionSchema = GenericTransactionSchema.extend({
+  // Corporate actions: what the holding is called now, when that isn't the row's own symbol
+  holding_symbol: z.string().optional().describe('Symbol of the holding this row belongs to after later ticker changes and option splits. Matching and pooling use it. Absent when it is the same as symbol.'),
+
   // Stock split adjustments (computed during enrichment, Step 1)
   split_adjusted_quantity: z.number().nullable().optional().describe('Quantity adjusted for all stock splits that occurred after this transaction'),
   split_adjusted_price: z.number().nullable().optional().describe('Price adjusted for all stock splits (price decreases when shares increase)'),
@@ -98,6 +101,9 @@ export const EnrichedTransactionSchema = GenericTransactionSchema.extend({
 })
 
 export type EnrichedTransaction = z.infer<typeof EnrichedTransactionSchema>
+
+/** A row on its way through the pipeline, once its holding has been worked out but before enrichment */
+export type TransactionWithHolding = GenericTransaction & Pick<EnrichedTransaction, 'holding_symbol'>
 
 /**
  * `fx_source` values that describe the conversion's status rather than name

@@ -1,6 +1,6 @@
-import { isCryptoasset } from '../assetIdentity'
+import { holdingKey, holdingSymbol, isCryptoasset } from '../assetIdentity'
 import { COMMUNITY_SPLIT_SOURCE } from '../../types/broker'
-import { GenericTransaction, parseRatioMultiplier } from '../../types/transaction'
+import { GenericTransaction, parseRatioMultiplier, TransactionWithHolding } from '../../types/transaction'
 import { SplitDataSource, SplitRecord, JsDelivrSplitSource } from './splitDataSource'
 import { withinSplitWindow } from './splitWindow'
 
@@ -20,7 +20,7 @@ export const HOLDING_TYPES = new Set<string>(['BUY', 'SELL', 'OPTIONS_BUY_TO_OPE
  * @returns Synthetic STOCK_SPLIT GenericTransaction records to inject into the pipeline
  */
 export async function getAutoSplitsForTransactions(
-  transactions: GenericTransaction[],
+  transactions: TransactionWithHolding[],
   dataSource?: SplitDataSource
 ): Promise<GenericTransaction[]> {
   try {
@@ -31,6 +31,7 @@ export async function getAutoSplitsForTransactions(
     for (const tx of transactions) {
       if (HOLDING_TYPES.has(tx.type) && tx.symbol && !isCryptoasset(tx)) {
         symbols.add(tx.symbol)
+        symbols.add(holdingSymbol(tx)) // a split after a ticker change is published under the new ticker
       }
     }
 
@@ -97,6 +98,24 @@ export function hasUsableRatio(ratio: string | null | undefined): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * Stock split rows with no usable ratio, for shares the user holds, that no
+ * usable split record (the user's own, or fetched community data) covers
+ * within the same window. The split enricher can't apply them, so without
+ * this they would be skipped with no sign on screen. A share with no buys or
+ * sells is left out: its split can't change any figure.
+ */
+export function findSplitsWithoutRatio(
+  transactions: TransactionWithHolding[]
+): { id: string; symbol: string; date: string; source: string }[] {
+  const usable = transactions.filter(tx => tx.type === 'STOCK_SPLIT' && hasUsableRatio(tx.ratio))
+  const held = new Set(transactions.filter(tx => HOLDING_TYPES.has(tx.type)).map(holdingKey))
+  return transactions
+    .filter(tx => tx.type === 'STOCK_SPLIT' && !hasUsableRatio(tx.ratio) && held.has(holdingKey(tx)))
+    .filter(tx => !usable.some(split => holdingKey(split) === holdingKey(tx) && withinSplitWindow(split.date, tx.date)))
+    .map(({ id, symbol, date, source }) => ({ id, symbol, date, source }))
 }
 
 /**
