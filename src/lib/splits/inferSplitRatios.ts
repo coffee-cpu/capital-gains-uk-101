@@ -1,16 +1,23 @@
 import { BrokerType } from '../../types/broker'
-import type { TransactionWithHolding } from '../../types/transaction'
+import { parseRatioMultiplier, type GenericTransaction, type TransactionWithHolding } from '../../types/transaction'
 import { holdingKey, holdingSymbol } from '../assetIdentity'
 import { groupBy, QUANTITY_EPSILON } from '../cgt/utils'
 import { extractStockSplits } from '../enrichment/enrichers/splitEnricher'
 import { FORWARD_SPLIT_NOTE } from '../parsers/schwab'
-import { findSplitsWithoutRatio } from './splitLookupService'
+import { findSplitsWithoutRatio, hasUsableRatio } from './splitLookupService'
 import { withinSplitWindow } from './splitWindow'
 
 /** Highest ratio worth believing. Chipotle's 50:1 in 2024 is among the largest; missing purchases make it look larger. */
 const MAX_RATIO = 50
 /** The only ratios accepted that aren't to one. Allow more, and a wrong holding would "fit" one of them. */
 const FRACTIONAL_RATIOS = [[3, 2], [4, 3], [5, 4]]
+
+/**
+ * Marks a ratio worked out here. It goes into the notes column of a Generic CSV
+ * (the web app's export and the CLI's `normalize`), so that importing the file
+ * doesn't turn the ratio into one the user's records state.
+ */
+export const INFERRED_RATIO_NOTE = 'Stock split (ratio worked out from the shares held)'
 
 export interface InferredSplitRatio {
   id: string
@@ -31,17 +38,23 @@ export interface InferredSplitRatio {
  *
  * The ratio is set on the rows returned, never on the saved ones.
  *
+ * A ratio worked out before the rows were exported to a Generic CSV is used
+ * again as it was, in the same last-resort way. It can't be worked out afresh,
+ * as the file doesn't say which shares were held at Schwab.
+ *
  * @param optionSplits Option splits already worked out. One for the same
  *   company at the same time has to agree.
+ * @param exportedRatios From setAsideInferredRatios, by row ID
  */
 export function inferSplitRatios(
   transactions: TransactionWithHolding[],
-  optionSplits: { underlying: string; date: string; ratio: number }[]
+  optionSplits: { underlying: string; date: string; ratio: number }[],
+  exportedRatios: ReadonlyMap<string, string> = new Map()
 ): { transactions: TransactionWithHolding[]; inferred: InferredSplitRatio[] } {
   const inferred: InferredSplitRatio[] = []
   const uncovered = new Set(findSplitsWithoutRatio(transactions).map(split => split.id))
   const pending = transactions
-    .filter(tx => uncovered.has(tx.id) && isForwardSplit(tx) && tx.quantity)
+    .filter(tx => uncovered.has(tx.id) && (isForwardSplit(tx) || exportedRatios.has(tx.id)) && tx.quantity)
     .sort((a, b) => a.date.localeCompare(b.date))
 
   // Oldest first, so a later split's holding includes the earlier ones
@@ -51,18 +64,43 @@ export function inferSplitRatios(
     const sameSplit = pending.filter(tx => holdingKey(tx) === holdingKey(first) && withinSplitWindow(tx.date, first.date))
     sameSplit.forEach(tx => pending.splice(pending.indexOf(tx), 1))
 
-    const added = sameSplit.reduce((sum, tx) => sum + tx.quantity!, 0)
-    const held = sharesHeldBefore(first, rows)
-    const ratio = held === null ? null : simpleRatio(held, added)
+    const exported = sameSplit.find(tx => exportedRatios.has(tx.id))
+    // Only one of a split's rows carries the exported ratio, but all of them added shares
+    const addedBy = exported
+      ? transactions.filter(tx => uncovered.has(tx.id) && holdingKey(tx) === holdingKey(first) && withinSplitWindow(tx.date, first.date))
+      : sameSplit
+    const added = addedBy.reduce((sum, tx) => sum + (tx.quantity ?? 0), 0)
+    const ratioText = exported && exportedRatios.get(exported.id)!
+    const held = ratioText ? added / (parseRatioMultiplier(ratioText) - 1) : sharesHeldBefore(first, rows)
+    const ratio = ratioText
+      ? { text: ratioText, multiplier: parseRatioMultiplier(ratioText) }
+      : held === null ? null : simpleRatio(held, added)
     if (held === null || ratio === null) continue
 
     const optionSplit = optionSplits.find(o => o.underlying === holdingSymbol(first) && withinSplitWindow(o.date, first.date))
     if (optionSplit && Math.abs(optionSplit.ratio - ratio.multiplier) > QUANTITY_EPSILON) continue
 
-    rows = rows.map(tx => (tx.id === first.id ? { ...tx, ratio: ratio.text } : tx))
+    rows = rows.map(tx => (tx.id === first.id ? { ...tx, ratio: ratio.text, notes: INFERRED_RATIO_NOTE } : tx))
     inferred.push({ id: first.id, symbol: first.symbol, date: first.date, ratio: ratio.text, held, added })
   }
   return { transactions: rows, inferred }
+}
+
+/**
+ * Take the ratios marked as worked out off Generic CSV rows, so that nothing
+ * treats them as the user's own record: community data has to come first.
+ * inferSplitRatios puts back those still needed.
+ */
+export function setAsideInferredRatios<T extends GenericTransaction>(
+  transactions: T[]
+): { transactions: T[]; ratios: Map<string, string> } {
+  const ratios = new Map<string, string>()
+  for (const tx of transactions) {
+    if (tx.type === 'STOCK_SPLIT' && tx.source === BrokerType.GENERIC && tx.notes === INFERRED_RATIO_NOTE &&
+      tx.quantity && hasUsableRatio(tx.ratio) && parseRatioMultiplier(tx.ratio!) > 1) ratios.set(tx.id, tx.ratio!)
+  }
+  if (ratios.size === 0) return { transactions, ratios }
+  return { transactions: transactions.map(tx => (ratios.has(tx.id) ? { ...tx, ratio: null } : tx)), ratios }
 }
 
 /**

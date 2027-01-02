@@ -62,6 +62,14 @@ describe('Interactive Brokers option history', () => {
     }])
   })
 
+  it('keeps the old ticker on an option that expired before the change, with nothing to report', async () => {
+    const result = await calculate(statement('rename', '2022-01-04,U123,Call,Buy,FB    220318C00200000,1,1,-100,0,-100'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_EXPIRED', symbol: 'FB    220318C00200000' }, gainOrLossGbp: -100, isIncomplete: false,
+    }])
+    expect(result.dataNotices?.tickerChanges).toEqual([])
+  })
+
   it('expires the combined holding once regardless of file boundaries and import order', async () => {
     const a = statement('a', buy)
     const b = statement('b', second)

@@ -1,4 +1,6 @@
 import { describeSkippedRows, importCSVText, skippedRowSummary } from '../../../../src/lib/import'
+import { applyTickerChanges } from '../../../../src/lib/corporateActions/tickerChanges'
+import { inferSplitRatios } from '../../../../src/lib/splits/inferSplitRatios'
 import { genericCSVExportProblem, transactionsToGenericCSV } from '../../../../src/utils/csvExport'
 import { deduplicateTransactions } from '../../../../src/utils/deduplication'
 import { BrokerType } from '../../../../src/types/broker'
@@ -12,7 +14,10 @@ import { CliError, ExitCode } from '../meta'
  *
  * Applies the same import rules as `calculate` (duplicate files skipped, Schwab
  * Stock Plan Activity covered by Equity Awards removed, ignored rows dropped)
- * so the Generic CSV calculates to the same capital gains.
+ * so the Generic CSV calculates to the same capital gains. That includes missing
+ * Schwab split ratios, which can only be worked out while the rows still say
+ * they are Schwab's. They are marked as worked out, and `calculate` still prefers
+ * split data to them.
  */
 export function normalize(files: InputFile[]): {
   csv: string
@@ -60,9 +65,10 @@ export function normalize(files: InputFile[]): {
       'Include the matching Equity Awards export to supply the missing purchases.'
     )
   }
-  const kept = deduplicated.filter(tx => !tx.ignored)
-  const problem = genericCSVExportProblem(kept)
+  const problem = genericCSVExportProblem(deduplicated)
   if (problem) throw new CliError(problem, ExitCode.INPUT)
+  const { transactions: withRatios } = inferSplitRatios(applyTickerChanges(deduplicated), [])
+  const kept = withRatios.filter(tx => !tx.ignored)
   return {
     csv: transactionsToGenericCSV(kept) + '\n',
     transactions: kept.length,

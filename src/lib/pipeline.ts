@@ -9,7 +9,7 @@ import { matchSymbolsByIsin } from './symbolMatching'
 import { enrichTransactions } from './enrichment'
 import { calculateCGT } from './cgt/engine'
 import { findSplitsWithoutRatio, getAutoSplitsForTransactions, hasUsableRatio, HOLDING_TYPES } from './splits/splitLookupService'
-import { inferSplitRatios } from './splits/inferSplitRatios'
+import { inferSplitRatios, setAsideInferredRatios } from './splits/inferSplitRatios'
 import { SplitDataSource, JsDelivrSplitSource } from './splits/splitDataSource'
 import { withinSplitWindow } from './splits/splitWindow'
 import { FXSource, DEFAULT_FX_SOURCE } from '../types/fxSource'
@@ -56,7 +56,10 @@ export async function runPipeline(
 
   // Drop rows repeated across overlapping imports (kept for reporting), then
   // incomplete Stock Plan Activity when Equity Awards data exists
-  const { transactions, overlappingRows, importOverlaps } = deduplicateTransactions(ibStatementRows(rawTransactions))
+  const { transactions: unique, overlappingRows, importOverlaps } = deduplicateTransactions(ibStatementRows(rawTransactions))
+
+  // A ratio this tool worked out before a Generic CSV export is still a guess
+  const { transactions, ratios: exportedRatios } = setAsideInferredRatios(unique)
 
   // An IB opening and its close can be in different statements. Infer the
   // position and any expiry only after repeated broker rows are removed.
@@ -90,7 +93,7 @@ export async function runPipeline(
 
   // Last, so that a split another record covers is never worked out
   const optionSplits = resolveOptionSplits(withHoldings)
-  const { transactions: withAutoSplits, inferred: inferredSplitRatios } = inferSplitRatios(withHoldings, optionSplits.applied)
+  const { transactions: withAutoSplits, inferred: inferredSplitRatios } = inferSplitRatios(withHoldings, optionSplits.applied, exportedRatios)
 
   // Enrich with FX rates and GBP conversions using selected source
   const enriched = await enrichTransactions(withAutoSplits, fxSource)
