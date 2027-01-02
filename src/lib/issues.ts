@@ -32,6 +32,7 @@ export type DataIssueCode =
   | 'SPLIT_DATA_REJECTED'
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
+  | 'GENERIC_UNSUPPORTED_POSITION'
   | 'IB_OPTION_HISTORY'
   | 'IB_INFERRED_SHORT_EXPIRY'
   | 'AMBIGUOUS_ASSET_CLASS'
@@ -105,6 +106,27 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
   const { transactions, disposals, dataNotices: notices, metadata } = input
   const files = notices?.importedFiles ?? []
   const issues: DataIssue[] = []
+
+  // Resuming an older session bypasses CSV parsing. Only explicit types
+  // and flags survive here, so we cannot detect rows saved as ordinary trades.
+  const unsupported = transactions.filter(tx => !tx.ignored && tx.source === BrokerType.GENERIC &&
+    (tx.type.startsWith('OPTIONS_') || tx.is_short_sell))
+  if (unsupported.length) {
+    issues.push({
+      code: 'GENERIC_UNSUPPORTED_POSITION',
+      id: 'generic-unsupported-position',
+      severity: 'warning',
+      title: 'Unsupported Generic CSV Positions',
+      description: 'An older Generic CSV import contains options or short sales. Missing contract terms or trade direction can change the reported gains.',
+      count: unsupported.length,
+      transactionIds: unsupported.map(tx => tx.id),
+      affectedItems: unique(unsupported.map(tx => tx.symbol)),
+      remedy: {
+        web: 'Keep your files. Start a new session and replace the affected Generic CSV rows with the original broker exports.',
+        cli: 'Use the original broker exports for options and short sales.',
+      },
+    })
+  }
 
   const conflicts = conflictingCoinbaseProFills(transactions)
   if (conflicts.size) {

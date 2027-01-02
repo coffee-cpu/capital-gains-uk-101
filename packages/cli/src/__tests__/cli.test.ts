@@ -298,6 +298,26 @@ describe('cgt-visualiser CLI', () => {
       expect(report.warnings).toMatchObject([{ code: 'DUPLICATE_FILE', message: expect.stringContaining('copy.csv') }])
     })
 
+    it('never reports an option premium as a single share in Generic CSV', async () => {
+      const file = join(tmp, 'generic-options.csv')
+      const lines = [
+        'date,type,symbol,currency,quantity,price,total,fee',
+        '2024-05-05,OPTIONS_BUY_TO_OPEN,GLD,GBP,1,1,100,0',
+        '2024-07-05,OPTIONS_SELL_TO_CLOSE,GLD,GBP,1,3,300,0',
+      ]
+      writeFileSync(file, lines.join('\n'))
+      const rejected = await run(['calculate', file, ...OFFLINE])
+      expect(rejected.code).toBe(2)
+      expect(rejected.stderr).toContain('original broker')
+
+      writeFileSync(file, [...lines, '2024-05-01,BUY,VOD,GBP,1,10,10,0', '2024-07-01,SELL,VOD,GBP,1,15,15,0'].join('\n'))
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.taxYears[0].netGainOrLossGbp).toBe(5)
+      expect(report.warnings).toMatchObject([{ code: 'SKIPPED_ROWS' }])
+    })
+
     it('skips a file passed twice, as the web app does', async () => {
       const { stdout } = await run(['calculate', fixture('hmrc-hs284-example3.csv'), fixture('hmrc-hs284-example3.csv'), ...OFFLINE])
       const report: CalculateReport = JSON.parse(stdout)

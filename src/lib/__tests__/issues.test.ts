@@ -52,6 +52,23 @@ describe('findDataIssues', () => {
     expect(findDataIssues({ transactions: [tx()], disposals: [disposal('s1', false)], dataNotices: NO_NOTICES })).toEqual([])
   })
 
+  it('flags identifiable option and short rows from older Generic CSV sessions only', () => {
+    const source = 'Generic CSV'
+    const transactions = [
+      tx({ source, id: 'old-option', type: 'OPTIONS_BUY_TO_OPEN' }),
+      tx({ source, id: 'old-short', type: 'SELL', is_short_sell: true }),
+      tx({ source, id: 'ignored', type: 'OPTIONS_SELL_TO_CLOSE', ignored: true }),
+      tx({ source, id: 'ordinary', type: 'SELL' }),
+      tx({ source: 'Charles Schwab', id: 'native', type: 'OPTIONS_SELL_TO_OPEN', is_short_sell: true }),
+    ]
+    const issues = findDataIssues({ transactions, disposals: [] })
+    expect(issues).toMatchObject([{
+      code: 'GENERIC_UNSUPPORTED_POSITION', severity: 'warning', count: 2,
+      transactionIds: ['old-option', 'old-short'],
+    }])
+    expect(issues[0].remedy?.web).toContain('original broker')
+  })
+
   it('warns once per conflicting Coinbase Pro fill, even when both swap legs changed', () => {
     const swap = { source: 'Coinbase Pro', broker_transaction_id: 'LINK-ETH:17', currency: 'GBP', price: 10 }
     const old = [
