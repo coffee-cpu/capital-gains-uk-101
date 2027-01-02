@@ -1,8 +1,9 @@
-import { EnrichedTransaction, GenericTransaction, StockSplitEvent, parseRatioMultiplier } from '../../../types/transaction'
+import { EnrichedTransaction, StockSplitEvent, TransactionWithHolding, parseRatioMultiplier } from '../../../types/transaction'
 import type { SplitConflict } from '../../../types/cgt'
 import { Enricher } from '../types'
 import { withinSplitWindow } from '../../splits/splitWindow'
 import { holdingKey } from '../../assetIdentity'
+import { resolveOptionSplits } from '../../corporateActions/optionSplits'
 
 type HoldingSplit = StockSplitEvent & { key: string }
 
@@ -10,7 +11,7 @@ type HoldingSplit = StockSplitEvent & { key: string }
  * Extract stock split events from transactions
  * Converts STOCK_SPLIT transactions into StockSplitEvent records
  */
-export function extractStockSplits(transactions: EnrichedTransaction[]): HoldingSplit[] {
+export function extractStockSplits(transactions: TransactionWithHolding[]): HoldingSplit[] {
   return dedupeSplitEvents(parseStockSplits(transactions)).kept
 }
 
@@ -18,14 +19,14 @@ export function extractStockSplits(transactions: EnrichedTransaction[]): Holding
  * Split records that were ignored because an earlier record of the same split
  * gave a different ratio. The earliest record is the one applied.
  */
-export function findSplitConflicts(transactions: GenericTransaction[]): SplitConflict[] {
+export function findSplitConflicts(transactions: TransactionWithHolding[]): SplitConflict[] {
   return dedupeSplitEvents(parseStockSplits(transactions)).conflicts
 }
 
 /**
  * Parse STOCK_SPLIT transactions into split events, sorted by date
  */
-function parseStockSplits(transactions: GenericTransaction[]): HoldingSplit[] {
+function parseStockSplits(transactions: TransactionWithHolding[]): HoldingSplit[] {
   const splits: HoldingSplit[] = []
 
   for (const tx of transactions) {
@@ -106,7 +107,11 @@ function dedupeSplitEvents(
  * - For a transaction before a 10:1 split, multiply quantity by 10, divide price by 10
  * - This ensures all quantities are comparable for CGT matching
  *
+ * Options are adjusted by the broker's own option split rows, which also move
+ * them to a new contract (see resolveOptionSplits).
+ *
  * Populates fields:
+ * - holding_symbol (options that split)
  * - split_adjusted_quantity
  * - split_adjusted_price
  * - split_multiplier
@@ -127,8 +132,22 @@ export class SplitEnricher implements Enricher {
       splitsByHolding.set(split.key, existing)
     }
 
+    const { adjustments: optionAdjustments } = resolveOptionSplits(transactions)
+
     // Process each transaction
     return transactions.map((tx) => {
+      const option = optionAdjustments.get(tx.id)
+      if (option) {
+        return {
+          ...tx,
+          holding_symbol: option.holdingSymbol,
+          split_adjusted_quantity: tx.quantity !== null ? tx.quantity * option.multiplier : null,
+          split_adjusted_price: tx.price !== null ? tx.price / option.multiplier : null,
+          split_multiplier: option.multiplier,
+          applied_splits: option.splitIds,
+        }
+      }
+
       // STOCK_SPLIT transactions themselves don't need normalization
       if (tx.type === 'STOCK_SPLIT') {
         return {

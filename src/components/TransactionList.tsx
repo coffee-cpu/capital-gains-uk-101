@@ -87,9 +87,9 @@ export function TransactionList() {
   // Apply the filters (all must match) to decide which rows to render
   const query = search.trim().toLowerCase()
   const isFiltered = filterMode === 'attention' || query !== '' || typeGroup !== 'all' || activeTaxYear !== 'all'
-  const visibleRows = useMemo(() => rows.filter(({ tx, needsAttention }) =>
+  const visibleRows = useMemo(() => rows.filter(({ tx, nowCalled, needsAttention }) =>
     (filterMode !== 'attention' || needsAttention) &&
-    (query === '' || (tx.symbol ?? '').toLowerCase().includes(query)) &&
+    (query === '' || `${tx.symbol ?? ''}\n${nowCalled ?? ''}`.toLowerCase().includes(query)) &&
     (typeGroup === 'all' || TYPE_GROUPS[typeGroup].matches(tx.type)) &&
     (activeTaxYear === 'all' || tx.tax_year === activeTaxYear)
   ), [rows, filterMode, query, typeGroup, activeTaxYear])

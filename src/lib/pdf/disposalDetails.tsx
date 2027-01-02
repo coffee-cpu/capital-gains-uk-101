@@ -1,3 +1,4 @@
+import { nowCalled } from '../assetIdentity'
 import type { DisposalRecord, MatchingResult } from '../../types/cgt'
 import { formatGbp } from '../../utils/currency'
 import {
@@ -82,7 +83,7 @@ export function renderDisposalDetails({ Text, View, styles }: ReportSection, dis
             {/* Header: Symbol, Date, Quantity, Gain/Loss */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: '#e5e7eb' }}>
               <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                <Text style={{ fontSize: 11, fontFamily: REPORT_FONTS.monoBold }}>{tx.symbol}</Text>
+                <Text style={{ fontSize: 11, fontFamily: REPORT_FONTS.monoBold }}>{tx.symbol + (nowCalled(tx) ? ` (now ${nowCalled(tx)})` : '')}</Text>
                 <Text style={{ fontSize: 9, color: '#6b7280' }}>{formatReportDate(tx.date)}</Text>
                 <Text style={{ fontSize: 9, color: '#6b7280' }}>
                   {quantityWithUnit(quantity, tx) +

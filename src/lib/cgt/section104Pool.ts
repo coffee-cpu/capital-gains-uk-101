@@ -1,5 +1,5 @@
 import { fxAttribution } from '../fx/attribution'
-import { isCryptoasset } from '../assetIdentity'
+import { holdingSymbol, isCryptoasset } from '../assetIdentity'
 import { EnrichedTransaction, TransactionType } from '../../types/transaction'
 import { Section104Pool, MatchingResult } from '../../types/cgt'
 import { MatchingStage } from './pipeline'
@@ -52,12 +52,12 @@ export function applySection104Pooling(
   // Group by holding
   const byHolding = groupByHolding(transactions)
 
-  const securities = new Set(transactions.filter(tx => !isCryptoasset(tx)).map(tx => tx.symbol))
+  const securities = new Set(transactions.filter(tx => !isCryptoasset(tx)).map(holdingSymbol))
   for (const [key, holdingTransactions] of byHolding) {
     const first = holdingTransactions[0]
     const symbol = isCryptoasset(first) && securities.has(first.symbol)
       ? `${first.symbol} (crypto)`
-      : first.symbol
+      : holdingSymbol(first)
     // Sort chronologically
     const sorted = holdingTransactions.sort((a, b) => a.date.localeCompare(b.date))
 

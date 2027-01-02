@@ -180,6 +180,9 @@ function nonTradeTooltip(tx: EnrichedRow) {
   if (tx.type === 'STOCK_SPLIT') {
     return 'Stock splits are treated as share reorganisations under HMRC TCGA92/S127. This split adjusts all transactions for this stock before the split date to post-split quantities for CGT calculations. No disposal occurs.'
   }
+  if (tx.type === 'OPTIONS_STOCK_SPLIT') {
+    return 'When a share splits, its options become more contracts at a lower strike price. This is treated as a reorganisation (TCGA92/S127): earlier trades in the old contract keep their dates and total cost. No disposal occurs.'
+  }
   if (tx.type === 'UNKNOWN') {
     return 'This transaction type was not recognized by the parser. It is not included in CGT calculations. If you believe this should be supported, please create an issue at github.com/coffee-cpu/capital-gains-uk-101/issues'
   }
@@ -194,14 +197,17 @@ const rowColours = {
 }
 
 export const TransactionCard = memo(function TransactionCard({ row }: { row: TransactionRow }) {
-  const { tx, isIncomplete, isRelevant, foreign, cgtBadges, hasSplit, status, communitySplit } = row
+  const { tx, nowCalled, isIncomplete, isRelevant, foreign, cgtBadges, hasSplit, status, communitySplit } = row
   const { background } = rowColours[status]
   return (
     <li className={`px-4 py-3 text-sm ${background} ${!background && !isRelevant ? 'text-gray-500' : 'text-gray-900'}`}>
       {/* An ignored row is faded, but not the line saying why */}
       <div className={status === 'ignored' ? 'opacity-40' : undefined}>
         <div className="flex items-start justify-between gap-3">
-          <span className="font-medium break-words min-w-0">{tx.symbol || '—'}</span>
+          <span className="font-medium break-words min-w-0">
+            {tx.symbol || '—'}
+            {nowCalled && <span className="block text-xs font-normal text-purple-700">now {nowCalled}</span>}
+          </span>
           <span className="shrink-0 text-right font-medium">
             <GbpAmount tx={tx} gbp={tx.value_gbp} isIncomplete={isIncomplete} />
           </span>
@@ -266,7 +272,7 @@ const TransactionCells = memo(function TransactionCells({ row, isHighlighted }: 
   row: TransactionRow
   isHighlighted: boolean
 }) {
-  const { tx, isIncomplete, cgtBadges, communitySplit, hasSplit, splitDates } = row
+  const { tx, nowCalled, isIncomplete, cgtBadges, communitySplit, hasSplit, splitDates } = row
   const { status } = row
   const { sticky } = rowColours[status]
   const nonRelevantTooltip = nonTradeTooltip(tx)
@@ -289,7 +295,10 @@ const TransactionCells = memo(function TransactionCells({ row, isHighlighted }: 
       <td className="px-3 py-4 text-sm font-medium text-gray-900">
         {/* Option names wrap ("NVDA 02/23/2024 / 1080.00 C") so the table fits */}
         <div className="flex items-center gap-2 min-w-[7rem] max-w-[9rem]">
-          {tx.symbol || '—'}
+          <span>
+            {tx.symbol || '—'}
+            {nowCalled && <span className="block text-xs font-normal text-purple-700">now {nowCalled}</span>}
+          </span>
           {status === 'fxError' && (
             <Tooltip content={tx.fx_error || 'FX rate error'}>
               <svg className="h-4 w-4 text-red-500" viewBox="0 0 20 20" fill="currentColor">
