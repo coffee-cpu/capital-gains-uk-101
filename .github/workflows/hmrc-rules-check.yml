@@ -212,7 +212,7 @@ jobs:
             done
           fi
           {
-            if [ -n "$NOTES" ]; then echo "**Checked by the workflow:**"; printf "$NOTES"; echo; fi
+            if [ -n "$NOTES" ]; then echo "**Checked by the workflow:**"; printf '%b' "$NOTES"; echo; fi
             cat "$RESULTS/.hmrc-rules-check-summary.md" 2>/dev/null || echo "The check wrote no summary."
             echo
             echo "<details><summary>Test output</summary>"
