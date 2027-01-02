@@ -511,11 +511,13 @@ describe('Generic CSV - unsupported contracts and short direction', () => {
       { option_type: 'CALL' }, { contract_size: '100' }, { strike_price: '100' },
       { underlying_symbol: 'ABC' }, { expiration_date: '2025-06-20' },
       { type: 'SELL', is_short_sell: 'TRUE' }, { type: 'SELL', is_short_sell: '1' },
+      { type: 'SELL', is_short_sell: 'unknown' },
     ]
     const rows = fields.map(extra => ({ ...buy, ...extra }))
     const plain = ['0', 'False', 'no', ''].map(is_short_sell => ({ ...buy, is_short_sell, option_type: ' ' }))
     expect(normalizeGenericTransactions([...rows, ...plain], 'f', skipped)).toHaveLength(plain.length)
     expect(skipped).toHaveLength(rows.length)
+    expect(skipped.at(-1)?.reason).toContain('is_short_sell "unknown"')
   })
 })
 

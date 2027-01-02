@@ -97,7 +97,7 @@ function normalizeGenericRow(
   }
   const short = row['is_short_sell']?.trim()
   if (short && !/^(?:false|no|0)$/i.test(short)) {
-    return 'Generic CSV cannot represent short sells. Use the original broker export.'
+    return `Unsupported is_short_sell "${short}". Leave blank for ordinary trades. Use the original broker export for short sells.`
   }
 
   // Amounts can't be converted to GBP without knowing their currency. A
