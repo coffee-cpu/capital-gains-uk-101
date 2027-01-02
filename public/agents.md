@@ -20,6 +20,10 @@ Leave out ISA and pension (SIPP) accounts: their gains are free of CGT. Exports 
 
 Charles Schwab users with RSUs or other equity awards should export both the Brokerage and the Equity Awards history and pass both files. Vests appear in both files (as "Stock Plan Activity" in the brokerage file); the tool keeps the Equity Awards entry, which has the vest price, and drops the matching brokerage entry, so they aren't counted twice.
 
+For Interactive Brokers, ask for the original Transaction History files covering both sides of option trades. If an `Assignment` row only names a share, check the statement for the trade side, quantity and amount. Only add a share trade if it is missing from the imported rows. A separate `Buy` or `Sell` may already cover it.
+
+For dividends, interest and foreign tax withholding, check the IB `Gross Amount` column. A dividend may omit `Net Amount`. Keep the signs on corrections. If an older conversion counted a reversal as income, use the original export to recalculate.
+
 To see which brokers are supported and how to export the right file from each:
 
 ```bash
@@ -144,7 +148,7 @@ Every warning has a `code`, a `message` and usually `transactionIds`. There is o
 | `TICKER_CHANGE_APPLIED` | Trades under a company's old and new tickers were treated as one holding | Usually nothing; mention it so the user can confirm. Cash or another company's shares received in a takeover can be a disposal, which isn't counted |
 | `SPLIT_RATIO_CONFLICT` | Two records of the same stock split gave different ratios; the earliest was used | Ask the user to confirm the correct ratio. If the one used is wrong, fix the split row in a Generic CSV |
 | `SYMBOLS_MATCHED_BY_ISIN` | Different tickers with the same ISIN (e.g. from two brokers) were treated as one security and share a Section 104 pool | Usually nothing; mention it so the user can confirm |
-| `IB_OPTION_HISTORY` | An assignment has no quantity, so the remaining position is unknown | Check the assignment quantity and import corrected records |
+| `IB_OPTION_HISTORY` | An assignment has a missing or invalid contract count, so the remaining position is unknown | Check the assignment quantity and import corrected records |
 | `IB_INFERRED_SHORT_EXPIRY` | The calculator treated one or more IB sales as written options that expired worthless. This note lists sale IDs and does not fail `--strict` | No action if the user wrote the options and held them to expiry. For a sale of a purchased option, import the earlier purchase. For a position closed before expiry, import the closing trade |
 | `AMBIGUOUS_ASSET_CLASS` | A ticker appears as both a cryptoasset and a security, with some Generic CSV rows unlabelled | Set `asset_class` to `share` or `crypto` on each affected row, including splits, and re-import |
 | `TICKER_ISIN_CONFLICT` | One ticker appears with several ISINs. If they were used at the same time it names different securities and rows with an ISIN are pooled per ISIN; if one followed the other (an ISIN change after a reorganisation) the rows stay in one pool | Overlapping: ask which security the rows without an ISIN belong to and fix them in a Generic CSV. Sequential: confirm it is one holding |

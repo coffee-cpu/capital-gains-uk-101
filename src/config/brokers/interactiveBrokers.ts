@@ -59,13 +59,16 @@ export const interactiveBrokersDefinition: BrokerDefinition = {
     priority: 5, // Check early since it has unique multi-section format
     customDetector: detectInteractiveBrokers,
   },
-  // Wrapped: the parser's own third parameter is a reference date, so the skipped-rows list goes fourth
   parser: normalizeInteractiveBrokersTransactions,
   instructions: {
     steps: [
       'Log into Client Portal → Performance & Reports → Transaction History',
       'Select custom time period',
       'Download CSV',
+    ],
+    notes: [
+      'Include opening and closing trades, even across tax years. Check any skipped assignments against the statement for shares bought or sold.',
+      'If an older import counted a dividend reversal as income or an option sale as a purchase, keep your original files and import them into a new session. Resuming the old session keeps the old figures.',
     ],
   },
   exampleFile: '/examples/interactive-brokers-example.csv',
