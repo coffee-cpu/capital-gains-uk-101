@@ -365,12 +365,12 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       code: 'IB_OPTION_HISTORY',
       id: 'ib-option-history',
       severity: 'warning',
-      title: 'Missing Interactive Brokers Assignment Quantity',
-      description: 'The Interactive Brokers history is missing the number of contracts assigned. The calculator could not determine the remaining position, so it skipped the inferred expiry.',
+      title: 'Check Interactive Brokers Assignment Quantity',
+      description: 'The number of contracts assigned is missing or invalid in the Interactive Brokers history. The calculator could not determine the remaining position, so it skipped the inferred expiry.',
       count: missingAssignments.length,
       affectedItems: unique(missingAssignments.map(tx => tx.symbol)),
       transactionIds: missingAssignments.map(tx => tx.id),
-      details: missingAssignments.map(tx => `${tx.symbol}: assignment on ${tx.date} has no quantity.`),
+      details: missingAssignments.map(tx => `${tx.symbol}: assignment on ${tx.date} has no valid quantity.`),
       remedy: both('Check the assigned quantities against your broker statements and import the corrected history.'),
     })
   }
