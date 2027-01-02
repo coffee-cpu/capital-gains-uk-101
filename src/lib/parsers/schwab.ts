@@ -180,7 +180,9 @@ function normalizeSchwabRow(
         ? 'Stock Plan Activity'
         : isNraTaxAdj
           ? 'NRA Tax Adj'
-          : null,
+          : action?.toLowerCase() === 'reverse split'
+            ? 'Reverse split' // its row can otherwise look the same as a forward split's
+            : null,
     incomplete: isIncompleteStockPlanActivity,
     ignored: isIncompleteStockPlanActivity, // Ignore Stock Plan Activity without price
     is_short_sell: isShortSell || undefined,

@@ -4,7 +4,9 @@ import type { EnrichedTransaction } from '../types/transaction'
 import { BrokerType } from '../types/broker'
 import { describeSkippedRows, skippedRowSummary } from './import'
 import { groupBy } from './cgt/utils'
+import { formatQuantity } from '../utils/quantity'
 import type { SplitRejectionReason } from './splits/splitDataSource'
+import type { OptionSplitProblem } from './corporateActions/optionSplits'
 
 /**
  * Problems with the imported data that change, or may change, the figures.
@@ -22,6 +24,8 @@ export type DataIssueCode =
   | 'SKIPPED_ROWS'
   | 'SPLIT_RATIO_CONFLICT'
   | 'SPLIT_WITHOUT_RATIO'
+  | 'SPLIT_RATIO_INFERRED'
+  | 'OPTION_SPLIT_NOT_APPLIED'
   | 'SPLIT_DATA_REJECTED'
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
@@ -33,6 +37,7 @@ export type DataIssueCode =
   | 'COINBASE_PRO_FILL_CONFLICT'
   | 'OVERLAPPING_ROWS_REMOVED'
   | 'SYMBOLS_MATCHED_BY_ISIN'
+  | 'TICKER_CHANGE_APPLIED'
   | 'NO_DISPOSALS'
 
 export interface DataIssue {
@@ -73,6 +78,13 @@ const REJECTION_REASONS: Partial<Record<string, string>> = {
   'invalid-ratio': 'ratio could not be read',
   'ratio-out-of-range': 'ratio too large or too small to be plausible',
 } satisfies Record<SplitRejectionReason, string>
+
+/** Why an option split row wasn't applied, in plain words */
+const OPTION_SPLIT_PROBLEMS: Record<OptionSplitProblem, string> = {
+  'no-open-position': 'no matching position was open in another strike with the same expiry',
+  'ratio-mismatch': 'the contracts added don\'t fit the strike change for the position found, so some of its trades may be missing',
+  ambiguous: 'more than one open contract fits',
+}
 
 const SEVERITY_ORDER: Record<DataIssueSeverity, number> = { error: 0, warning: 1, info: 2 }
 
@@ -244,6 +256,23 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
               web: `Community split data doesn't have this split, so ${ADD_SPLIT_ROW_WEB}`,
               cli: `Community split data doesn't have this split, so ${ADD_SPLIT_ROW_CLI}`,
             },
+    })
+  }
+
+  const optionSplits = notices?.optionSplitsNotApplied ?? []
+  if (optionSplits.length > 0) {
+    const one = optionSplits.length === 1
+    issues.push({
+      code: 'OPTION_SPLIT_NOT_APPLIED',
+      id: 'option-splits-not-applied',
+      severity: 'warning',
+      title: 'Option Split Not Applied',
+      description: `${optionSplits.length} option split${s(optionSplits.length)} could not be tied to the contracts ${one ? 'it' : 'they'} replaced, so trades before and after won't match up. This can show as incomplete disposals or leave out a gain or loss.`,
+      count: optionSplits.length,
+      affectedItems: unique(optionSplits.map(sp => sp.symbol)),
+      transactionIds: optionSplits.map(sp => sp.id),
+      details: optionSplits.map(sp => `${sp.symbol} (${sp.date}): ${OPTION_SPLIT_PROBLEMS[sp.reason]}.`),
+      remedy: both('Import the full history for these options, including the trades that opened them before the split.'),
     })
   }
 
@@ -444,6 +473,42 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       remedy: both(symbolMerges.length === 1
         ? 'Check this is the same security.'
         : 'Check each of these is the same security.'),
+    })
+  }
+
+  const inferredSplits = notices?.inferredSplitRatios ?? []
+  if (inferredSplits.length > 0) {
+    const one = inferredSplits.length === 1
+    issues.push({
+      code: 'SPLIT_RATIO_INFERRED',
+      id: 'inferred-split-ratios',
+      severity: 'info',
+      title: 'Split Ratio Worked Out',
+      description: `${one ? 'A stock split had' : `${inferredSplits.length} stock splits had`} no ratio, so it was worked out from the shares you held and the shares the split added.`,
+      count: inferredSplits.length,
+      affectedItems: unique(inferredSplits.map(sp => sp.symbol)),
+      transactionIds: inferredSplits.map(sp => sp.id),
+      details: inferredSplits.map(sp => `${sp.symbol} (${sp.date}): ${sp.ratio}, from ${formatQuantity(Math.abs(sp.held))} held and ${formatQuantity(Math.abs(sp.added))} added.`),
+      remedy: {
+        web: `Check ${one ? 'the ratio' : 'each ratio'} is right. If not, earlier trades may be missing: import them, or ${ADD_SPLIT_ROW_WEB}`,
+        cli: `Check ${one ? 'the ratio' : 'each ratio'} is right. If not, earlier trades may be missing: import them, or ${ADD_SPLIT_ROW_CLI}`,
+      },
+    })
+  }
+
+  const tickerChanges = notices?.tickerChanges ?? []
+  if (tickerChanges.length > 0) {
+    issues.push({
+      code: 'TICKER_CHANGE_APPLIED',
+      id: 'ticker-changes',
+      severity: 'info',
+      title: 'Ticker Changes Followed',
+      description: tickerChanges.map(c => `${c.from} became ${c.to} on ${c.effective}.`).join(' ') +
+        ' Transactions before and after the change, including options, are treated as one holding.',
+      count: tickerChanges.length,
+      affectedItems: unique(tickerChanges.map(c => c.to)),
+      transactionIds: unique(tickerChanges.flatMap(c => c.transactionIds)),
+      remedy: both('Check these are the same company. If you were paid cash or given shares in a different company, that may be a disposal this tool has not counted.'),
     })
   }
 

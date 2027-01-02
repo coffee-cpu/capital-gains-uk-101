@@ -1,4 +1,4 @@
-import type { GenericTransaction } from '../types/transaction'
+import type { GenericTransaction, TransactionWithHolding } from '../types/transaction'
 import { BrokerType } from '../types/broker'
 import { FIAT_CURRENCIES } from './currencies'
 
@@ -43,12 +43,18 @@ export function ambiguousAssetRows(transactions: GenericTransaction[]): GenericT
   return unlabelled.filter(tx => tokens.has(tx.symbol) && securities.has(tx.symbol))
 }
 
+/** The name of the holding a row belongs to: its own symbol, unless a corporate action changed it since */
+export function holdingSymbol(tx: TransactionWithHolding): string {
+  return tx.holding_symbol ?? tx.symbol
+}
+
 /**
  * Internal identity after ticker resolution. Keep ordinary stock keys
  * unchanged and reserve prefixes so even a literal "crypto:ETH" ticker
  * cannot collide with a token. Never write this key into a broker symbol.
  */
-export function holdingKey(tx: GenericTransaction): string {
-  if (isCryptoasset(tx)) return `crypto:${tx.symbol}`
-  return /^(crypto|security):/.test(tx.symbol) ? `security:${tx.symbol}` : tx.symbol
+export function holdingKey(tx: TransactionWithHolding): string {
+  const symbol = holdingSymbol(tx)
+  if (isCryptoasset(tx)) return `crypto:${symbol}`
+  return /^(crypto|security):/.test(symbol) ? `security:${symbol}` : symbol
 }

@@ -51,6 +51,16 @@ describe('getAutoSplitsForTransactions', () => {
     expect(result[0].symbol).toBe('AAPL')
   })
 
+  it('looks up splits under the ticker a holding changed to', async () => {
+    mockSource = new MockSplitSource([{ symbol: 'ML', date: '2023-04-24', ratioFrom: 30, ratioTo: 1 }])
+
+    const result = await getAutoSplitsForTransactions([
+      { ...makeTx({ id: '1', symbol: 'FUSE', date: '2021-08-02', type: 'BUY' }), holding_symbol: 'ML' },
+    ], mockSource)
+
+    expect(result.map(tx => [tx.symbol, tx.ratio])).toEqual([['ML', '1:30']])
+  })
+
   it('deduplicates against broker-provided STOCK_SPLIT records', async () => {
     mockSource = new MockSplitSource([
       { symbol: 'AAPL', date: '2020-08-28', ratioFrom: 1, ratioTo: 4 },

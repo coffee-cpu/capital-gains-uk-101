@@ -27,6 +27,16 @@ async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01
 }
 
 describe('Interactive Brokers option history', () => {
+  it('closes a written option bought back under the ticker its company changed to', async () => {
+    const result = await calculate(statement('rename',
+      '2021-09-17,U123,Put,Sell,FUSE  211015P00010000,-1,3,300,0,300',
+      '2021-10-05,U123,Put,Buy,ML    211015P00010000,1,1,-100,0,-100'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_OPEN' }, gainOrLossGbp: 200, isIncomplete: false,
+    }])
+    expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
+  })
+
   it('expires the combined holding once regardless of file boundaries and import order', async () => {
     const a = statement('a', buy)
     const b = statement('b', second)

@@ -1,16 +1,19 @@
 import { ibStatementRows, replayIBOptions } from './ibOptions'
-import { ambiguousAssetRows, holdingKey, isCryptoasset } from './assetIdentity'
+import { ambiguousAssetRows, holdingSymbol, isCryptoasset } from './assetIdentity'
+import { resolveOptionSplits } from './corporateActions/optionSplits'
+import { applyTickerChanges, findTickerChanges } from './corporateActions/tickerChanges'
 import { deduplicateTransactions } from '../utils/deduplication'
 import { findSplitConflicts } from './enrichment/enrichers/splitEnricher'
 import { matchSymbolsByIsin } from './symbolMatching'
 import { enrichTransactions } from './enrichment'
 import { calculateCGT } from './cgt/engine'
-import { getAutoSplitsForTransactions, hasUsableRatio, HOLDING_TYPES } from './splits/splitLookupService'
+import { findSplitsWithoutRatio, getAutoSplitsForTransactions, hasUsableRatio, HOLDING_TYPES } from './splits/splitLookupService'
+import { inferSplitRatios } from './splits/inferSplitRatios'
 import { SplitDataSource, JsDelivrSplitSource } from './splits/splitDataSource'
 import { withinSplitWindow } from './splits/splitWindow'
 import { FXSource, DEFAULT_FX_SOURCE } from '../types/fxSource'
 import { CGTCalculationResult, ImportDetails } from '../types/cgt'
-import { GenericTransaction } from '../types/transaction'
+import { GenericTransaction, TransactionWithHolding } from '../types/transaction'
 
 export interface PipelineOptions {
   importedFiles?: ImportDetails[]
@@ -30,8 +33,10 @@ export interface PipelineOptions {
  *    Stock Plan Activity when Equity Awards exists)
  * 2. Inject auto-fetched stock splits (if enabled)
  * 3. Give one symbol to each security across brokers (by ISIN)
- * 4. Enrich (split adjustments, FX rates and GBP conversions, tax year)
- * 5. Calculate CGT with HMRC matching rules
+ * 4. Follow holdings through ticker changes
+ * 5. Work out missing split ratios from the shares each split added
+ * 6. Enrich (split adjustments, FX rates and GBP conversions, tax year)
+ * 7. Calculate CGT with HMRC matching rules
  *
  * Runtime-agnostic: shared by the web app (via `processTransactionsFromDB`)
  * and non-browser callers such as the CLI.
@@ -54,11 +59,12 @@ export async function runPipeline(
 
   // An IB opening and its close can be in different statements. Infer the
   // position and any expiry only after repeated broker rows are removed.
-  const deduplicated = replayIBOptions(transactions, options.referenceDate)
+  // A position can also be closed under a ticker its company changed to.
+  const deduplicated = replayIBOptions(applyTickerChanges(transactions), options.referenceDate)
 
   // Inject auto-fetched stock splits (not persisted, regenerated each run).
-  // Looked up under the brokers' own tickers, which is what split data uses,
-  // before any renaming below.
+  // Looked up under the brokers' own tickers and any they changed to, which
+  // is what split data uses, before any matching by ISIN below.
   let withFetchedSplits = deduplicated
   const source = splitSource ?? new JsDelivrSplitSource()
   if (autoSplits) {
@@ -71,10 +77,17 @@ export async function runPipeline(
   // One symbol per security across brokers (by ISIN). Fetched split rows
   // follow the same renames as the holdings they belong to.
   const {
-    transactions: withAutoSplits,
+    transactions: withSymbols,
     merges: symbolMerges,
     conflicts: tickerConflicts,
   } = matchSymbolsByIsin(withFetchedSplits)
+
+  // Again, now the fetched splits are in and the symbols are final
+  const withTickers = applyTickerChanges(withSymbols)
+
+  // Last, so that a split another record covers is never worked out
+  const optionSplits = resolveOptionSplits(withTickers)
+  const { transactions: withAutoSplits, inferred: inferredSplitRatios } = inferSplitRatios(withTickers, optionSplits.applied)
 
   // Enrich with FX rates and GBP conversions using selected source
   const enriched = await enrichTransactions(withAutoSplits, fxSource)
@@ -94,8 +107,11 @@ export async function runPipeline(
     rejectedSplitRecords,
     symbolMerges,
     tickerConflicts,
+    tickerChanges: findTickerChanges(withAutoSplits),
     ambiguousAssetRows: ambiguousAssetRows(deduplicated).map(({ id, symbol }) => ({ id, symbol })),
+    inferredSplitRatios,
     splitsWithoutRatio: findSplitsWithoutRatio(withAutoSplits),
+    optionSplitsNotApplied: optionSplits.unresolved,
     autoSplits,
     splitDataUnavailableYears: autoSplits ? [...(source.unavailableYears ?? [])].sort((a, b) => a - b) : [],
   }
@@ -109,8 +125,8 @@ export async function runPipeline(
  * already record a usable split for it within a few days, which the lookup
  * would have preferred anyway.
  */
-function mayBeMissedSplit(record: { symbol: string; date: string }, transactions: GenericTransaction[]): boolean {
-  const held = transactions.some(tx => tx.symbol === record.symbol && HOLDING_TYPES.has(tx.type) && !isCryptoasset(tx))
+function mayBeMissedSplit(record: { symbol: string; date: string }, transactions: TransactionWithHolding[]): boolean {
+  const held = transactions.some(tx => [tx.symbol, holdingSymbol(tx)].includes(record.symbol) && HOLDING_TYPES.has(tx.type) && !isCryptoasset(tx))
   if (!held) return false
   const coveredByBroker = transactions.some(tx =>
     tx.type === 'STOCK_SPLIT' && !isCryptoasset(tx) &&
@@ -119,22 +135,4 @@ function mayBeMissedSplit(record: { symbol: string; date: string }, transactions
     withinSplitWindow(tx.date, record.date)
   )
   return !coveredByBroker
-}
-
-/**
- * Stock split rows with no usable ratio, for shares the user holds, that no
- * usable split record (the user's own, or fetched community data) covers
- * within the same window. The split enricher can't apply them, so without
- * this they would be skipped with no sign on screen. A share with no buys or
- * sells is left out: its split can't change any figure.
- */
-export function findSplitsWithoutRatio(
-  transactions: GenericTransaction[]
-): { id: string; symbol: string; date: string; source: string }[] {
-  const usable = transactions.filter(tx => tx.type === 'STOCK_SPLIT' && hasUsableRatio(tx.ratio))
-  const held = new Set(transactions.filter(tx => HOLDING_TYPES.has(tx.type)).map(holdingKey))
-  return transactions
-    .filter(tx => tx.type === 'STOCK_SPLIT' && !hasUsableRatio(tx.ratio) && held.has(holdingKey(tx)))
-    .filter(tx => !usable.some(split => holdingKey(split) === holdingKey(tx) && withinSplitWindow(split.date, tx.date)))
-    .map(({ id, symbol, date, source }) => ({ id, symbol, date, source }))
 }
