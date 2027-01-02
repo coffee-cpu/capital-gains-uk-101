@@ -80,6 +80,7 @@ export function optionSymbolKey(symbol: string): string {
  */
 export function holdingKey(tx: TransactionWithHolding): string {
   const symbol = holdingSymbol(tx)
+  // Only parsed options qualify. An option-like ticker alone can be a share.
   // IB quotes per contract. Schwab quotes per share with a multiplier.
   if (tx.option_type) return `option:${tx.contract_size ?? 1}:${optionSymbolKey(symbol)}`
   if (isCryptoasset(tx)) return `crypto:${symbol}`

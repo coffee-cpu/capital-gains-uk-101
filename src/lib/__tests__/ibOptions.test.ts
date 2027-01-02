@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildPoolBreakdownData } from '../chartData'
 import { importCSVText } from '../import'
 import { findDataIssues } from '../issues'
 import { runPipeline } from '../pipeline'
@@ -48,6 +49,12 @@ describe('Interactive Brokers option history', () => {
     const result = await calculate([open, mini, share, close], '2024-08-01')
     expect(result.disposals).toMatchObject([{ gainOrLossGbp: 200, isIncomplete: false }])
     expect(result.section104Pools.size).toBe(3)
+    const chart = buildPoolBreakdownData(result.section104Pools)
+    expect(chart.data.at(-1)?.costs).toEqual({
+      [open.symbol]: 100,
+      [`${open.symbol} (option ×10)`]: 20,
+      [`${open.symbol} (option per contract)`]: 0,
+    })
   })
 
   it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
