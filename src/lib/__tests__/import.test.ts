@@ -7,6 +7,7 @@ import { BrokerType } from '../../types/broker'
 import type { EnrichedTransaction } from '../../types/transaction'
 import { calculateCGT } from '../cgt/engine'
 import { getTaxYear } from '../../utils/taxYear'
+import { findOverlappingImports } from '../../utils/deduplication'
 import { transactionsToGenericCSV } from '../../utils/csvExport'
 
 const PUBLIC_DIR = join(__dirname, '../../../public')
@@ -40,12 +41,36 @@ describe('importCSVText', () => {
   })
 
   it.each([
+    ['freetrade-example.csv', 'ORD123456789'],
     ['trading212-example.csv', 'T212-BUY-001'],
     ['coinbase-example.csv', 'abc123def456789a'],
     ['coinbasepro-example.csv', 'XRP-GBP:191723'],
   ])('retains the broker reference separately from the file ID for %s', (file, id) => {
     const { transactions } = importCSVText(readExample('/examples/' + file), 'example')
     expect(transactions).toContainEqual(expect.objectContaining({ broker_transaction_id: id }))
+  })
+
+  it('keeps distinct Freetrade orders and removes a repeated order across original and converted files', () => {
+    const order = (file: string, reference: string) => importCSVText([
+      'Title,Type,Timestamp,Account Currency,Total Amount,Buy / Sell,Ticker,ISIN,Order Type,Price per Share in Account Currency,Quantity,Order ID',
+      `Example,ORDER,2024-05-01,GBP,100,BUY,ABC,,MARKET,10,10,${reference}`,
+    ].join('\n'), file).transactions[0]
+    const a = order('a', ' 001 ')
+    const b = order('b', '002')
+    const copy = order('c', '001')
+    const [converted] = importCSVText(transactionsToGenericCSV([a]), 'converted').transactions
+    expect(converted.broker_transaction_id).toBe('freetrade:001')
+    for (const rows of [[a, b, copy, converted], [converted, copy, b, a]]) {
+      const { kept, removed } = findOverlappingImports(rows)
+      expect(kept).toHaveLength(2)
+      expect(kept).toContain(b)
+      expect(removed).toHaveLength(2)
+    }
+    for (const missing of ['', ' ', '-']) {
+      const legacy = order('old', missing)
+      expect(legacy.broker_transaction_id).toBeUndefined()
+      expect(findOverlappingImports([legacy, a]).kept).toEqual([a])
+    }
   })
 
   it('keeps both legs of Coinbase Pro trades through Generic CSV without inventing GBP prices', () => {

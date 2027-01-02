@@ -131,9 +131,11 @@ function parseOrderTransaction(
   if (isFreeShare) notes.push('Free share (£0 acquisition cost)')
   if (feeNotes.length > 0) notes.push(feeNotes.join(', '))
 
+  const orderId = row['Order ID']?.trim()
   return {
     id: `${fileId}-${rowIndex}`,
     source: BrokerType.FREETRADE,
+    broker_transaction_id: orderId && orderId !== '-' ? orderId : undefined,
     symbol: ticker || '',
     isin: isin || null,
     name: title || null,
