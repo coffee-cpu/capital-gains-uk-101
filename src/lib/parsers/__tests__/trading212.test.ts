@@ -319,6 +319,42 @@ describe('Trading 212 Parser', () => {
       expect(result[0].grossDividend).toBeCloseTo(2.1344, 10) // 1.85 + 0.2844
     })
 
+    const dividend = {
+      Action: 'Dividend', Time: '2024-05-01', Ticker: 'ABC', Total: '85',
+      'Currency (Total)': 'GBP', 'Withholding tax': '15', 'Currency (Withholding tax)': 'USD',
+      'Currency (Price / share)': 'USD', 'Exchange rate': '0.8',
+    }
+
+    it.each(['', '0', '-1', '0.8X', '1e400'])('reports missing or invalid cross-currency exchange rate "%s"', rate => {
+      const skipped: SkippedRow[] = []
+      expect(normalizeTrading212Transactions([{ ...dividend, 'Exchange rate': rate }], 'f', skipped)).toEqual([])
+      expect(skipped).toMatchObject([{ row: 2, reason: expect.stringContaining('Exchange rate') }])
+    })
+
+    it('rejects broken income fields and missing dates while retaining valid rows', () => {
+      const skipped: SkippedRow[] = []
+      expect(normalizeTrading212Transactions([
+        { ...dividend, Total: '8S' }, { ...dividend, 'Withholding tax': '1O' },
+        { Action: 'Interest on cash', Time: '2024-06-01', Total: '' },
+        { ...dividend, Time: '' }, { ...dividend, Action: '' },
+        { ...dividend, 'Currency (Withholding tax)': 'EUR' },
+        dividend,
+      ], 'f', skipped)).toMatchObject([{ total: 85, grossDividend: 97, withholdingTax: 12 }])
+      expect(skipped.map(row => row.row)).toEqual([2, 3, 4, 5, 6, 7])
+    })
+
+    it('needs no FX rate for zero tax or sterling tax in pence and preserves interest withholding', () => {
+      const base = { ...dividend, 'Exchange rate': '' }
+      expect(normalizeTrading212Transactions([
+        { ...base, 'Withholding tax': '0' },
+        { ...base, 'Currency (Withholding tax)': 'GBX', 'Withholding tax': '125' },
+        { ...base, Action: 'Interest on cash', 'Currency (Withholding tax)': 'gbp' },
+      ], 'f')).toMatchObject([
+        { grossDividend: 85, withholdingTax: 0 }, { grossDividend: 86.25, withholdingTax: 1.25 },
+        { type: 'INTEREST', total: 85, withholdingTax: 15 },
+      ])
+    })
+
     it('should normalize deposit transactions', () => {
       const rows = [
         {

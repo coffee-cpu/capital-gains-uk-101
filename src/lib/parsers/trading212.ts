@@ -148,6 +148,38 @@ function mapActionToType(action: string): TransactionTypeValue {
   return TransactionType.UNKNOWN
 }
 
+/** Income totals are net. Convert withholding to the same units before
+ * calculating the gross amount. An exchange rate only covers the pair
+ * represented by the instrument and account currencies. */
+function incomeWithholding(
+  row: RawCSVRow,
+  currency: string,
+  priceCurrency: string | undefined
+): { amount: number | null; note?: string } | string {
+  const raw = getRowValue(row, HEADER_LOOKUPS.withholdingTax)?.trim()
+  if (!raw) return { amount: null }
+  const tax = parseTradeNumber(raw)
+  if (tax === undefined) return 'invalid Withholding tax'
+  if (tax === 0) return { amount: 0 }
+
+  const taxCurrency = getRowValue(row, HEADER_LOOKUPS.withholdingTaxCurrency)?.trim().toUpperCase() ||
+    row['Currency (Total)']?.trim().toUpperCase() || currency
+  const unit = taxCurrency === 'GBX' ? 'GBP' : taxCurrency
+  let amount = taxCurrency === 'GBX' ? tax / 100 : tax
+  if (unit !== currency) {
+    if (priceCurrency && taxCurrency !== priceCurrency) {
+      return `Withholding tax in ${taxCurrency} does not match the price or total currency`
+    }
+    const rate = parseTradeNumber(row['Exchange rate'])
+    if (rate === undefined || rate <= 0) {
+      return `a positive Exchange rate is required to convert Withholding tax from ${taxCurrency} to ${currency}`
+    }
+    amount = tax * rate
+  }
+  if (!Number.isFinite(amount) || amount === 0) return 'invalid converted Withholding tax'
+  return { amount, note: `Tax withheld: ${tax} ${taxCurrency}` }
+}
+
 /**
  * Normalize Trading 212 transactions to GenericTransaction format
  */
@@ -163,37 +195,38 @@ export function normalizeTrading212Transactions(
       const ticker = row['Ticker']
       const name = row['Name']
 
-      // Skip rows without essential data
-      if (!action || !time) return null
+      // Spreadsheet rows are 1-based and include the header.
+      const skip = (reason: string) => {
+        skippedRows?.push({ row: index + 2, reason })
+        return null
+      }
+      if (!action?.trim() && !time && !Object.values(row).some(value => value?.trim())) return null
+      if (!action?.trim()) return skip('missing Action')
+      if (!time) return skip('missing Time')
 
       // Times look like "2025-09-09 07:03:13"
       const date = parseISODate(time)
-      if (!date) {
-        // +2: spreadsheet row number (rows are 1-based and the header is row 1)
-        skippedRows?.push({ row: index + 2, reason: `invalid date "${time}"` })
-        return null
-      }
+      if (!date) return skip(`invalid date "${time}"`)
 
-      const type = mapActionToType(action)
+      const type = mapActionToType(action.trim())
+      const income = type === 'DIVIDEND' || type === 'INTEREST'
 
       const amounts = parseRowAmounts(type, ticker, {
         quantity: getRowValue(row, HEADER_LOOKUPS.quantity),
         price: getRowValue(row, HEADER_LOOKUPS.price),
         total: row['Total'],
-      })
-      if (amounts.kind === 'invalid') {
-        skippedRows?.push({ row: index + 2, reason: amounts.reason })
-        return null
-      }
-      const withholdingTax = parseNumber(getRowValue(row, HEADER_LOOKUPS.withholdingTax))
-      const exchangeRate = parseNumber(row['Exchange rate'])
-      const priceCurrency = getRowValue(row, HEADER_LOOKUPS.priceCurrency)
-      const totalCurrency = row['Currency (Total)']
+      }, income ? 'all' : 'trades')
+      if (amounts.kind === 'invalid') return skip(amounts.reason)
+      if (income && amounts.total === null) return skip(`${type} requires Total`)
+      const priceCurrency = getRowValue(row, HEADER_LOOKUPS.priceCurrency)?.trim().toUpperCase()
+      const totalCurrency = row['Currency (Total)']?.trim().toUpperCase()
       const isPenceQuoted = priceCurrency?.toUpperCase() === 'GBX'
       const divisor = isPenceQuoted ? 100 : 1
       const normalizedPrice = amounts.price === null ? null : amounts.price / divisor
       const isTrade = amounts.kind === 'trade'
-      const total = isTrade ? (amounts.price / divisor) * amounts.quantity : amounts.total
+      const cashCurrency = totalCurrency || priceCurrency || 'GBP'
+      const total = isTrade ? (amounts.price / divisor) * amounts.quantity
+        : income && cashCurrency === 'GBX' && amounts.total !== null ? amounts.total / 100 : amounts.total
 
       // GenericTransaction has a single `currency` field applied to price,
       // total, fee etc. alike during FX enrichment, so it must match
@@ -205,13 +238,10 @@ export function normalizeTrading212Transactions(
       //   dividend credited as a GBP total) - so it must use `Currency (Total)`.
       const currency = isTrade
         ? (isPenceQuoted ? 'GBP' : priceCurrency || totalCurrency || 'GBP')
-        : (totalCurrency || priceCurrency || 'GBP')
+        : (income && cashCurrency === 'GBX' ? 'GBP' : cashCurrency)
 
       const fees = rowFees(row, currency, isTrade)
-      if (typeof fees === 'string') {
-        skippedRows?.push({ row: index + 2, reason: fees })
-        return null
-      }
+      if (typeof fees === 'string') return skip(fees)
 
       const transaction: GenericTransaction = {
         id: `${fileId}-${index + 1}`,
@@ -231,43 +261,20 @@ export function normalizeTrading212Transactions(
         notes: row['Notes'] || null,
       }
 
-      // For dividend transactions, calculate gross dividend and store withholding tax
-      // Gross = Net (total) + Withholding Tax
-      if (type === 'DIVIDEND') {
-        const taxCurrency = getRowValue(row, HEADER_LOOKUPS.withholdingTaxCurrency) || currency
-
-        // Withholding tax is deducted at source in the instrument's
-        // currency, which can differ from `currency` (the CSV `Total`
-        // column's currency, e.g. USD tax withheld on a dividend credited
-        // as a GBP total). Convert it with the same `Exchange rate` that
-        // turns an instrument-currency amount into the account-currency
-        // total (see `currency` above) before combining it with `total` -
-        // otherwise gross dividend would sum mismatched-currency figures
-        // as if they were equal.
-        const withholdingTaxInTxCurrency = withholdingTax !== undefined &&
-          taxCurrency !== currency &&
-          exchangeRate !== undefined
-          ? withholdingTax * exchangeRate
-          : withholdingTax
-
-        // Calculate gross dividend: total (net) + withholding tax
-        const grossDividend = withholdingTaxInTxCurrency && total !== null
-          ? total + withholdingTaxInTxCurrency
-          : total
-
-        // Store in dedicated SA106 fields
-        transaction.grossDividend = grossDividend
-        transaction.withholdingTax = withholdingTaxInTxCurrency ?? null
-
-        // Add withholding tax to notes for visibility (raw CSV figure and
-        // its own currency, for audit trail)
-        if (withholdingTax && withholdingTax > 0) {
-          const taxNote = `Gross: ${grossDividend?.toFixed(2)} ${currency}, Tax withheld: ${withholdingTax} ${taxCurrency}`
-          transaction.notes = transaction.notes
-            ? `${transaction.notes}; ${taxNote}`
-            : taxNote
+      if (income && total !== null) {
+        const tax = incomeWithholding(row, currency, priceCurrency)
+        if (typeof tax === 'string') return skip(tax)
+        transaction.withholdingTax = tax.amount
+        const gross = total + (tax.amount ?? 0)
+        if (!Number.isFinite(gross)) return skip('invalid gross income')
+        if (type === 'DIVIDEND') transaction.grossDividend = gross
+        if (tax.note) {
+          const note = `Gross: ${gross.toFixed(2)} ${currency}, ${tax.note}`
+          transaction.notes = transaction.notes ? `${transaction.notes}; ${note}` : note
         }
-      } else if (withholdingTax && withholdingTax > 0) {
+      } else {
+        const withholdingTax = parseNumber(getRowValue(row, HEADER_LOOKUPS.withholdingTax))
+        if (!withholdingTax || withholdingTax <= 0) return transaction
         // For non-dividend transactions with withholding tax, just add to notes
         const taxCurrency = getRowValue(row, HEADER_LOOKUPS.withholdingTaxCurrency) || currency
         const taxNote = `Withholding tax: ${withholdingTax} ${taxCurrency}`
