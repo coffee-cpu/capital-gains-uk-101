@@ -1,6 +1,7 @@
 import { BrokerType } from '../types/broker'
 import type { GenericTransaction, TransactionWithHolding } from '../types/transaction'
 import { holdingSymbol } from './assetIdentity'
+import { applyTickerChanges } from './corporateActions/tickerChanges'
 
 function isIBOption(tx: GenericTransaction): boolean {
   return tx.source === BrokerType.INTERACTIVE_BROKERS && !!tx.option_type && !!tx.expiration_date
@@ -27,6 +28,19 @@ export function ibStatementRows(rows: GenericTransaction[]): GenericTransaction[
     result.push(tx)
   }
   return result
+}
+
+/**
+ * The contract under the ticker it expired with. One that expired before its
+ * company's ticker changed keeps the old ticker, and is followed to the new one
+ * like its trades. After the change, the old ticker would look like another
+ * company's, so it takes the new one.
+ */
+function expiredContract(last: TransactionWithHolding, expiry: string): TransactionWithHolding {
+  const [underOldTicker] = applyTickerChanges([{ ...last, date: expiry }])
+  return holdingSymbol(underOldTicker) === holdingSymbol(last)
+    ? underOldTicker
+    : { ...last, symbol: holdingSymbol(last), holding_symbol: undefined }
 }
 
 /** A single fill can close an existing position and open the opposite one. */
@@ -101,12 +115,8 @@ export function replayIBOptions(
     if (unknownAssignments.has(holdingSymbol(last))) continue
     if (!balance || !last.expiration_date || last.expiration_date > referenceDate) continue
     result.push({
-      ...last,
+      ...expiredContract(last, last.expiration_date),
       id: `${last.id}-expiry`,
-      // It expired under the ticker the company had by then. Under the old one,
-      // its date would make it look like another company's.
-      symbol: holdingSymbol(last),
-      holding_symbol: undefined,
       name: `${last.underlying_symbol} ${last.option_type} $${last.strike_price} expired`,
       date: last.expiration_date,
       type: 'OPTIONS_EXPIRED',
