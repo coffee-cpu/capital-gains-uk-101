@@ -28,14 +28,24 @@ async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01
 
 describe('Interactive Brokers option history', () => {
   it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
-    const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270115C00260000,-1,3,300,0,300')
-    expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 260, option_type: 'CALL' })
+    const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270319C00200000,-1,3,300,0,300')
+    expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, option_type: 'CALL' })
+  })
+
+  it('closes an option sold as the adjusted contract it became, instead of opening a short', async () => {
+    const result = await calculate(statement('adjusted',
+      '2024-05-05,U123,Call,Buy,MOD   241220C00200000,1,1,-100,0,-100',
+      '2024-10-05,U123,Call,Sell,MOD1  241220C00200000,-1,3,300,0,300'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_SELL_TO_CLOSE' }, gainOrLossGbp: 200, isIncomplete: false,
+    }])
+    expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
   })
 
   it('closes a written option bought back under the ticker its company changed to', async () => {
     const result = await calculate(statement('rename',
-      '2021-09-17,U123,Put,Sell,FUSE  211015P00010000,-1,3,300,0,300',
-      '2021-10-05,U123,Put,Buy,ML    211015P00010000,1,1,-100,0,-100'))
+      '2021-09-08,U123,Put,Sell,FUSE  211119P00012500,-1,3,300,0,300',
+      '2021-10-05,U123,Put,Buy,ML    211119P00012500,1,1,-100,0,-100'))
     expect(result.disposals).toMatchObject([{
       disposal: { type: 'OPTIONS_SELL_TO_OPEN' }, gainOrLossGbp: 200, isIncomplete: false,
     }])

@@ -33,7 +33,7 @@ export const TICKER_CHANGES: TickerChange[] = [
  */
 const LATE_BOOKING_DAYS = 7
 
-/** The leading ticker of a share symbol ("FUSE") or contract ("FUSE 10/15/2021 10.00 P") */
+/** The leading ticker of a share symbol ("FUSE") or contract ("FUSE 11/19/2021 12.50 P") */
 export const tickerOf = (symbol: string) => symbol.split(/\s/, 1)[0]
 
 /** The same share or contract under another ticker. OCC option symbols (Interactive Brokers) pad the ticker to six characters. */

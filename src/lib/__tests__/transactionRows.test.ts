@@ -14,9 +14,9 @@ describe('prepareTransactionRows and corporate actions', () => {
 
   it('gives the name a holding has now, and the date of the option split that changed it', async () => {
     const [open, split] = await rows(
-      '"06/14/2021","Buy to Open","NVDA 06/17/2022 800.00 C","","3","$120.00","","-$36000.00"',
-      '"07/20/2021","Options Frwd Split","NVDA 06/17/2022 200.00 C","","9","","",""')
-    expect(open).toMatchObject({ nowCalled: 'NVDA 06/17/2022 200.00 C', hasSplit: true, splitDates: '2021-07-20' })
+      '"06/14/2021","Buy to Open","NVDA 01/21/2022 720.00 C","","3","$120.00","","-$36000.00"',
+      '"07/20/2021","Options Frwd Split","NVDA 01/21/2022 180.00 C","","9","","",""')
+    expect(open).toMatchObject({ nowCalled: 'NVDA 01/21/2022 180.00 C', hasSplit: true, splitDates: '2021-07-20' })
     expect(split.nowCalled).toBeNull()
   })
 

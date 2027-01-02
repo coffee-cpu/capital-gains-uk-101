@@ -1,6 +1,6 @@
 import { ibStatementRows, replayIBOptions } from './ibOptions'
 import { ambiguousAssetRows, holdingSymbol, isCryptoasset } from './assetIdentity'
-import { findAdjustedContracts } from './corporateActions/adjustedContracts'
+import { applyAdjustedContracts } from './corporateActions/adjustedContracts'
 import { resolveOptionSplits } from './corporateActions/optionSplits'
 import { applyTickerChanges, findTickerChanges } from './corporateActions/tickerChanges'
 import { deduplicateTransactions } from '../utils/deduplication'
@@ -34,7 +34,7 @@ export interface PipelineOptions {
  *    Stock Plan Activity when Equity Awards exists)
  * 2. Inject auto-fetched stock splits (if enabled)
  * 3. Give one symbol to each security across brokers (by ISIN)
- * 4. Follow holdings through ticker changes
+ * 4. Follow holdings through ticker changes and adjusted option contracts
  * 5. Work out missing split ratios from the shares each split added
  * 6. Enrich (split adjustments, FX rates and GBP conversions, tax year)
  * 7. Calculate CGT with HMRC matching rules
@@ -60,8 +60,10 @@ export async function runPipeline(
 
   // An IB opening and its close can be in different statements. Infer the
   // position and any expiry only after repeated broker rows are removed.
-  // A position can also be closed under a ticker its company changed to.
-  const deduplicated = replayIBOptions(applyTickerChanges(transactions), options.referenceDate)
+  // A position can also be closed under a ticker its company changed to, or
+  // as an adjusted contract.
+  const followed = applyAdjustedContracts(applyTickerChanges(transactions)).transactions
+  const deduplicated = replayIBOptions(followed, options.referenceDate)
 
   // Inject auto-fetched stock splits (not persisted, regenerated each run).
   // Looked up under the brokers' own tickers and any they changed to, which
@@ -84,11 +86,11 @@ export async function runPipeline(
   } = matchSymbolsByIsin(withFetchedSplits)
 
   // Again, now the fetched splits are in and the symbols are final
-  const withTickers = applyTickerChanges(withSymbols)
+  const { transactions: withHoldings, adjusted: adjustedContracts } = applyAdjustedContracts(applyTickerChanges(withSymbols))
 
   // Last, so that a split another record covers is never worked out
-  const optionSplits = resolveOptionSplits(withTickers)
-  const { transactions: withAutoSplits, inferred: inferredSplitRatios } = inferSplitRatios(withTickers, optionSplits.applied)
+  const optionSplits = resolveOptionSplits(withHoldings)
+  const { transactions: withAutoSplits, inferred: inferredSplitRatios } = inferSplitRatios(withHoldings, optionSplits.applied)
 
   // Enrich with FX rates and GBP conversions using selected source
   const enriched = await enrichTransactions(withAutoSplits, fxSource)
@@ -113,7 +115,7 @@ export async function runPipeline(
     inferredSplitRatios,
     splitsWithoutRatio: findSplitsWithoutRatio(withAutoSplits),
     optionSplitsNotApplied: optionSplits.unresolved,
-    adjustedContracts: findAdjustedContracts(withAutoSplits),
+    adjustedContracts,
     autoSplits,
     splitDataUnavailableYears: autoSplits ? [...(source.unavailableYears ?? [])].sort((a, b) => a - b) : [],
   }

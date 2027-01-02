@@ -71,7 +71,7 @@ CSV Import → Broker Detection → Parsing (to GenericTransaction) → Deduplic
 - **Deduplication** (`src/utils/deduplication.ts`): drops rows repeated across overlapping imports from the same broker, and Schwab Stock Plan Activity superseded by Equity Awards
 - **Auto-fetched splits** (`src/lib/splits/`): community split data for held shares, added each run (not stored) when the setting is on
 - **ISIN symbol matching** (`src/lib/symbolMatching.ts`): one symbol per security when brokers use different tickers
-- **Corporate actions** (`src/lib/corporateActions/`): ticker changes and option splits give earlier rows a computed `holding_symbol`, which matching and pooling use. The row's own `symbol` never changes: group by `holdingKey`, and show `nowCalled` next to the symbol
+- **Corporate actions** (`src/lib/corporateActions/`): ticker changes, option splits and adjusted option contracts (MOD1) give earlier rows a computed `holding_symbol`, which matching and pooling use. The row's own `symbol` never changes: group by `holdingKey`, and show `nowCalled` next to the symbol
 - **Missing split ratios** (`src/lib/splits/inferSplitRatios.ts`): worked out from the shares a Schwab split added, only when no other record covers it
 
 **Terminology**:

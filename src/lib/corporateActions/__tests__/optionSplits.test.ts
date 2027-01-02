@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { resolveOptionSplits } from '../optionSplits'
 import type { TransactionWithHolding, TransactionTypeValue } from '../../../types/transaction'
 
-const EXPIRY = '2022-06-17'
+const EXPIRY = '2022-09-16'
 
 function trade(id: string, date: string, type: TransactionTypeValue, strike: number, quantity: number, overrides: Partial<TransactionWithHolding> = {}): TransactionWithHolding {
   return {
-    id, date, type, quantity, source: 'Charles Schwab', symbol: `ACME 06/17/2022 ${strike.toFixed(2)} C`, name: null,
+    id, date, type, quantity, source: 'Charles Schwab', symbol: `ACME 09/16/2022 ${strike.toFixed(2)} C`, name: null,
     price: 1, currency: 'USD', total: null, fee: null, notes: null, underlying_symbol: 'ACME', option_type: 'CALL',
     strike_price: strike, expiration_date: EXPIRY, contract_size: 100, ...overrides,
   }
 }
 const buy = (id: string, date: string, strike: number, quantity: number) => trade(id, date, 'OPTIONS_BUY_TO_OPEN', strike, quantity)
 const split = (id: string, date: string, strike: number, quantity: number) => trade(id, date, 'OPTIONS_STOCK_SPLIT', strike, quantity)
-const contract = (strike: number) => `ACME 06/17/2022 ${strike.toFixed(2)} C`
+const contract = (strike: number) => `ACME 09/16/2022 ${strike.toFixed(2)} C`
 
 describe('resolveOptionSplits', () => {
   it('carries a long position over to the new contract', () => {
@@ -105,7 +105,7 @@ describe('resolveOptionSplits', () => {
 
   it('finds the position under the ticker its company changed to', () => {
     const { adjustments } = resolveOptionSplits([
-      { ...buy('a', '2021-06-07', 800, 2), symbol: 'OLDCO 06/17/2022 800.00 C', underlying_symbol: 'OLDCO', holding_symbol: contract(800) },
+      { ...buy('a', '2021-06-07', 800, 2), symbol: 'OLDCO 09/16/2022 800.00 C', underlying_symbol: 'OLDCO', holding_symbol: contract(800) },
       split('s', '2021-07-20', 200, 6),
     ])
     expect(adjustments.get('a')!.holdingSymbol).toBe(contract(200))

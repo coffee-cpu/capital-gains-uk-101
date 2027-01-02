@@ -23,22 +23,22 @@ function ratioFor(rows: TransactionWithHolding[], optionSplits: { underlying: st
 
 describe('inferSplitRatios', () => {
   it('compares the shares added with the shares held', () => {
-    const { transactions, inferred } = inferSplitRatios([buy('2026-05-04', 150), sell('2026-06-01', 50), split(700)], [])
+    const { transactions, inferred } = inferSplitRatios([buy('2026-05-11', 150), sell('2026-06-01', 50), split(700)], [])
     expect(transactions[2].ratio).toBe('8:1')
     expect(inferred).toEqual([{ id: transactions[2].id, symbol: 'ACME', date: '2026-11-20', ratio: '8:1', held: 100, added: 700 }])
   })
 
   it('reads a 3:2 split and fractional holdings', () => {
-    expect(ratioFor([buy('2026-05-04', 100), split(50)])).toBe('3:2')
-    expect(ratioFor([buy('2026-05-04', 33.3333), split(233.3331)])).toBe('8:1')
+    expect(ratioFor([buy('2026-05-11', 100), split(50)])).toBe('3:2')
+    expect(ratioFor([buy('2026-05-11', 33.3333), split(233.3331)])).toBe('8:1')
   })
 
   it('reads a split of a short position', () => {
-    expect(ratioFor([sell('2026-05-04', 100, { is_short_sell: true }), split(-700)])).toBe('8:1')
+    expect(ratioFor([sell('2026-05-11', 100, { is_short_sell: true }), split(-700)])).toBe('8:1')
   })
 
   it('does not count shares bought on or after the split date', () => {
-    expect(ratioFor([buy('2026-05-04', 100), buy('2026-11-20', 10), split(700)])).toBe('8:1')
+    expect(ratioFor([buy('2026-05-11', 100), buy('2026-11-20', 10), split(700)])).toBe('8:1')
   })
 
   it('counts earlier splits in the shares held', () => {
@@ -49,44 +49,44 @@ describe('inferSplitRatios', () => {
 
   it('counts only Schwab\'s shares, including vests and transfers in', () => {
     expect(ratioFor([
-      buy('2026-05-04', 40), buy('2026-05-04', 25, { source: BrokerType.TRADING212 }),
+      buy('2026-05-11', 40), buy('2026-05-11', 25, { source: BrokerType.TRADING212 }),
       buy('2026-05-05', 50, { source: BrokerType.SCHWAB_EQUITY_AWARDS }), row('2026-05-06', 'TRANSFER', 10), split(700),
     ])).toBe('8:1')
   })
 
   it('counts a vest left out of the gains for having no price', () => {
-    expect(ratioFor([buy('2026-05-04', 100, { ignored: true, incomplete: true, price: null }), split(700)])).toBe('8:1')
+    expect(ratioFor([buy('2026-05-11', 100, { ignored: true, incomplete: true, price: null }), split(700)])).toBe('8:1')
   })
 
   it('adds up a split booked in two rows', () => {
-    const { transactions, inferred } = inferSplitRatios([buy('2026-05-04', 100), split(600), split(100)], [])
+    const { transactions, inferred } = inferSplitRatios([buy('2026-05-11', 100), split(600), split(100)], [])
     expect(transactions.map(tx => tx.ratio)).toEqual([null, '8:1', null])
     expect(inferred).toHaveLength(1)
   })
 
   describe('leaves the split for the user to fix', () => {
     it('when no shares are held', () => expect(ratioFor([split(700)])).toBeNull())
-    it('when the row has no quantity', () => expect(ratioFor([buy('2026-05-04', 100), split(null)])).toBeNull())
-    it('when the ratio is not a simple one', () => expect(ratioFor([buy('2026-05-04', 90), split(700)])).toBeNull())
-    it('when the ratio is larger than real splits are', () => expect(ratioFor([buy('2026-05-04', 1), split(700)])).toBeNull())
+    it('when the row has no quantity', () => expect(ratioFor([buy('2026-05-11', 100), split(null)])).toBeNull())
+    it('when the ratio is not a simple one', () => expect(ratioFor([buy('2026-05-11', 90), split(700)])).toBeNull())
+    it('when the ratio is larger than real splits are', () => expect(ratioFor([buy('2026-05-11', 1), split(700)])).toBeNull())
     it('when an earlier row that moved shares was not recognised', () =>
-      expect(ratioFor([buy('2026-05-04', 100), row('2026-06-01', 'UNKNOWN', 20), split(700)])).toBeNull())
+      expect(ratioFor([buy('2026-05-11', 100), row('2026-06-01', 'UNKNOWN', 20), split(700)])).toBeNull())
     it('when more was sold than bought, so history is missing', () =>
-      expect(ratioFor([buy('2026-05-04', 50), sell('2026-06-01', 150), buy('2026-07-01', 200), split(700)])).toBeNull())
+      expect(ratioFor([buy('2026-05-11', 50), sell('2026-06-01', 150), buy('2026-07-01', 200), split(700)])).toBeNull())
     it('when the option split on the same date gives another ratio', () =>
-      expect(ratioFor([buy('2026-05-04', 50), split(700)], [{ underlying: 'ACME', date: '2026-11-20', ratio: 8 }])).toBeNull())
+      expect(ratioFor([buy('2026-05-11', 50), split(700)], [{ underlying: 'ACME', date: '2026-11-20', ratio: 8 }])).toBeNull())
     it('when it is a reverse split, whose rows don\'t say how many shares were removed', () =>
       {
-      expect(ratioFor([buy('2026-05-04', 100), split(50, { notes: 'Reverse split' })])).toBeNull()
-      expect(ratioFor([buy('2026-05-04', 100), split(50, { name: 'ACME CORP REVERSE SPLIT' })])).toBeNull()
+      expect(ratioFor([buy('2026-05-11', 100), split(50, { notes: 'Reverse split' })])).toBeNull()
+      expect(ratioFor([buy('2026-05-11', 100), split(50, { name: 'ACME CORP REVERSE SPLIT' })])).toBeNull()
     })
     it('when it came from a broker whose split quantities are not additions', () =>
-      expect(ratioFor([buy('2026-05-04', 100, { source: BrokerType.REVOLUT }), split(700, { source: BrokerType.REVOLUT })])).toBeNull())
+      expect(ratioFor([buy('2026-05-11', 100, { source: BrokerType.REVOLUT }), split(700, { source: BrokerType.REVOLUT })])).toBeNull())
   })
 
   it('leaves a split another record already covers alone', () => {
     const { transactions, inferred } = inferSplitRatios([
-      buy('2026-05-04', 50), split(700), row('2026-11-19', 'STOCK_SPLIT', null, { id: 'auto-split-ACME', ratio: '8:1' }),
+      buy('2026-05-11', 50), split(700), row('2026-11-19', 'STOCK_SPLIT', null, { id: 'auto-split-ACME', ratio: '8:1' }),
     ], [])
     expect(transactions[1].ratio).toBeNull()
     expect(inferred).toEqual([])

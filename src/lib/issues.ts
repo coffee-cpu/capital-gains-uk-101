@@ -277,23 +277,6 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     })
   }
 
-  const adjustedContracts = notices?.adjustedContracts ?? []
-  if (adjustedContracts.length > 0) {
-    const one = adjustedContracts.length === 1
-    issues.push({
-      code: 'ADJUSTED_OPTION_CONTRACT',
-      id: 'adjusted-option-contracts',
-      severity: 'warning',
-      title: 'Adjusted Option Contract',
-      description: `${adjustedContracts.map(c => `${c.to} looks like ${c.from} after a corporate action.`).join(' ')} ` +
-        `An adjusted contract delivers something different from the original, which can change how it is taxed, so ${one ? 'the two were' : 'each pair was'} not matched and the gain or loss is not in the totals.`,
-      count: adjustedContracts.length,
-      affectedItems: unique(adjustedContracts.map(c => c.to)),
-      transactionIds: unique(adjustedContracts.flatMap(c => c.transactionIds)),
-      remedy: both('Check the terms of the corporate action, and take advice if you are unsure. If it is the same holding, work out the gain from the original cost and add it to your return.'),
-    })
-  }
-
   const rejectedSplits = notices?.rejectedSplitRecords ?? []
   if (rejectedSplits.length > 0) {
     issues.push({
@@ -491,6 +474,23 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       remedy: both(symbolMerges.length === 1
         ? 'Check this is the same security.'
         : 'Check each of these is the same security.'),
+    })
+  }
+
+  const adjustedContracts = notices?.adjustedContracts ?? []
+  if (adjustedContracts.length > 0) {
+    const one = adjustedContracts.length === 1
+    issues.push({
+      code: 'ADJUSTED_OPTION_CONTRACT',
+      id: 'adjusted-option-contracts',
+      severity: 'info',
+      title: 'Adjusted Option Contract',
+      description: `${adjustedContracts.map(c => `${c.from} became ${c.to} after a corporate action.`).join(' ')} ` +
+        `${one ? 'They are' : 'Each pair is'} treated as the same option, so the gain or loss uses the original cost and nothing is counted on the day of the change. HMRC has no specific guidance on adjusted contracts.`,
+      count: adjustedContracts.length,
+      affectedItems: unique(adjustedContracts.map(c => c.to)),
+      transactionIds: unique(adjustedContracts.flatMap(c => c.transactionIds)),
+      remedy: both('Check the terms of the corporate action. If you were paid cash when the contract changed, that may be a disposal this tool has not counted.'),
     })
   }
 
