@@ -493,6 +493,32 @@ describe('Generic CSV Parser - number and date validation', () => {
   })
 })
 
+describe('Generic CSV - unsupported contracts and short direction', () => {
+  const buy = { date: '2024-05-11', symbol: 'ABC', type: 'BUY', currency: 'GBP', quantity: '1', price: '2' }
+
+  it('reports every internal option action instead of pricing contracts like shares', () => {
+    const skipped: SkippedRow[] = []
+    const actions = Object.values(TransactionType).filter(type => type.startsWith('OPTIONS_'))
+    const rows = actions.map(type => ({ ...buy, type: type.toLowerCase() }))
+    expect(normalizeGenericTransactions([buy, ...rows, buy], 'f', skipped).map(tx => tx.id)).toEqual(['f-1', 'f-2'])
+    expect(skipped.map(s => s.row)).toEqual(actions.map((_, i) => i + 3))
+    for (const row of skipped) expect(row.reason).toContain('original broker')
+  })
+
+  it('reports populated option fields and short flags without rejecting ordinary rows', () => {
+    const skipped: SkippedRow[] = []
+    const fields: Record<string, string>[] = [
+      { option_type: 'CALL' }, { contract_size: '100' }, { strike_price: '100' },
+      { underlying_symbol: 'ABC' }, { expiration_date: '2025-06-20' },
+      { type: 'SELL', is_short_sell: 'TRUE' }, { type: 'SELL', is_short_sell: '1' },
+    ]
+    const rows = fields.map(extra => ({ ...buy, ...extra }))
+    const plain = ['0', 'False', 'no', ''].map(is_short_sell => ({ ...buy, is_short_sell, option_type: ' ' }))
+    expect(normalizeGenericTransactions([...rows, ...plain], 'f', skipped)).toHaveLength(plain.length)
+    expect(skipped).toHaveLength(rows.length)
+  })
+})
+
 describe('Generic CSV Parser - isin', () => {
   const row = (isin: string) => ({
     date: '2024-01-15', type: 'BUY', symbol: 'VUSA', currency: 'GBP',

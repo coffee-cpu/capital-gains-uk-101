@@ -10,7 +10,7 @@ import { isFiatCurrency } from '../currencies'
  * - symbol (required)
  * - name (optional)
  * - date (required, YYYY-MM-DD format)
- * - type (required, one of: BUY, SELL, DIVIDEND, FEE, INTEREST, TRANSFER, TAX, STOCK_SPLIT)
+ * - type (required, no options or short sells)
  * - quantity (positive for BUY/SELL, otherwise optional)
  * - price (non-negative for BUY/SELL, otherwise optional)
  * - currency (required, e.g., USD, GBP, EUR; may be blank on STOCK_SPLIT rows, which have no amounts)
@@ -56,6 +56,8 @@ export function normalizeGenericTransactions(
   return transactions
 }
 
+const optionFields = ['underlying_symbol', 'option_type', 'strike_price', 'expiration_date', 'contract_size'] as const
+
 /**
  * Normalize a single generic row
  * @returns The transaction, or the reason the row was skipped
@@ -85,6 +87,17 @@ function normalizeGenericRow(
   const type = parseGenericType(typeStr)
   if (!type) {
     return `unrecognised type "${typeStr}"`
+  }
+
+  // Mirror the Generic CSV export limit. The internal options enum is also
+  // used by broker parsers, which supply terms that this format cannot read.
+  const optionField = optionFields.find(field => row[field]?.trim())
+  if (type.startsWith('OPTIONS_') || optionField) {
+    return `Generic CSV cannot represent options (${optionField ?? type}). Use the original broker export.`
+  }
+  const short = row['is_short_sell']?.trim()
+  if (short && !/^(?:false|no|0)$/i.test(short)) {
+    return 'Generic CSV cannot represent short sells. Use the original broker export.'
   }
 
   // Amounts can't be converted to GBP without knowing their currency. A

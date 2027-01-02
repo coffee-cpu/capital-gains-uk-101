@@ -16,6 +16,7 @@ export const genericDefinition: BrokerDefinition = {
     steps: [],
     notes: [
       'Always required: date, type, symbol, currency (currency may be left blank on STOCK_SPLIT rows)',
+      'Use the original broker export for options and short sales. Generic CSV cannot represent their contract terms or direction.',
       'Required for BUY/SELL: a positive quantity and a price of zero or more. Use a positive quantity for sales too.',
       'Provide total for INTEREST, FEE and TAX. DIVIDEND needs total or gross_dividend. Separate TAX_ON_DIVIDEND and TAX_ON_INTEREST rows need total or withholding_tax.',
       'All numeric fields must contain complete numbers or be left blank when optional.',
