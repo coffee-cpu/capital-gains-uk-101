@@ -127,6 +127,16 @@ describe('Freetrade Parser', () => {
       expect(skipped.map(s => s.row)).toEqual([4, 5])
     })
 
+    it.each(['150', '-15'])('reports inconsistent withholding %s even without a net amount', tax => {
+      const skipped: SkippedRow[] = []
+      const row = {
+        Timestamp: '2024-05-01', Type: 'DIVIDEND', Ticker: 'ABC',
+        'Dividend Gross Distribution Amount': '100', 'Dividend Withheld Tax Amount': tax,
+      }
+      expect(normalizeFreetradeTransactions([row], 'f', skipped)).toEqual([])
+      expect(skipped).toMatchObject([{ row: 2, reason: expect.stringContaining('inconsistent') }])
+    })
+
     it('keeps zero income, reverse splits and a missing ratio for split lookup', () => {
       const base = { Timestamp: '2024-05-01', Ticker: 'ABC' }
       const rows = [

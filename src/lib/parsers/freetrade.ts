@@ -174,11 +174,12 @@ function parseDividendTransaction(
   if (row['Dividend Eligible Quantity']?.trim() && quantity === null) return 'invalid Dividend Eligible Quantity'
 
   // Prefer the stated figures. Separately rounded amounts can differ by a penny.
-  if (net !== undefined && (Math.abs(net) > Math.abs(grossAmount) || (net !== 0 && Math.sign(net) !== Math.sign(grossAmount)))) {
-    return 'inconsistent dividend gross and net amounts'
-  }
   const withheldTax = tax ?? (net === undefined ? null : grossAmount - net)
   const netAmount = net ?? grossAmount - (withheldTax ?? 0)
+  if (Math.abs(netAmount) > Math.abs(grossAmount) ||
+      (netAmount !== 0 && Math.sign(netAmount) !== Math.sign(grossAmount))) {
+    return 'inconsistent dividend gross and net amounts'
+  }
   if (Math.abs(grossAmount - netAmount - (withheldTax ?? 0)) > 0.01 + 1e-9) {
     return 'inconsistent dividend gross, net and withholding amounts'
   }
