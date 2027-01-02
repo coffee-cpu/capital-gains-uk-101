@@ -26,6 +26,7 @@ export type DataIssueCode =
   | 'SPLIT_WITHOUT_RATIO'
   | 'SPLIT_RATIO_INFERRED'
   | 'OPTION_SPLIT_NOT_APPLIED'
+  | 'ADJUSTED_OPTION_CONTRACT'
   | 'SPLIT_DATA_REJECTED'
   | 'SPLIT_DATA_UNAVAILABLE'
   | 'TICKER_ISIN_CONFLICT'
@@ -273,6 +274,23 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       transactionIds: optionSplits.map(sp => sp.id),
       details: optionSplits.map(sp => `${sp.symbol} (${sp.date}): ${OPTION_SPLIT_PROBLEMS[sp.reason]}.`),
       remedy: both('Import the full history for these options, including the trades that opened them before the split.'),
+    })
+  }
+
+  const adjustedContracts = notices?.adjustedContracts ?? []
+  if (adjustedContracts.length > 0) {
+    const one = adjustedContracts.length === 1
+    issues.push({
+      code: 'ADJUSTED_OPTION_CONTRACT',
+      id: 'adjusted-option-contracts',
+      severity: 'warning',
+      title: 'Adjusted Option Contract',
+      description: `${adjustedContracts.map(c => `${c.to} looks like ${c.from} after a corporate action.`).join(' ')} ` +
+        `An adjusted contract delivers something different from the original, which can change how it is taxed, so ${one ? 'the two were' : 'each pair was'} not matched and the gain or loss is not in the totals.`,
+      count: adjustedContracts.length,
+      affectedItems: unique(adjustedContracts.map(c => c.to)),
+      transactionIds: unique(adjustedContracts.flatMap(c => c.transactionIds)),
+      remedy: both('Check the terms of the corporate action, and take advice if you are unsure. If it is the same holding, work out the gain from the original cost and add it to your return.'),
     })
   }
 

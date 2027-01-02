@@ -112,6 +112,17 @@ describe('corporate actions', () => {
     expect(codes).toEqual(['TICKER_CHANGE_APPLIED'])
   })
 
+  it('warns that an adjusted contract needs checking rather than matching it', async () => {
+    const { transactions: [open, close], disposals, dataNotices, codes } = await calculate([
+      ['05/04/2026', 'Buy to Open', 'MOD 01/15/2027 260.00 C', '2', '$30.00', '$1.32', '-$6001.32'],
+      ['10/05/2026', 'Sell to Close', 'MOD1 01/15/2027 260.00 C', '2', '$45.00', '$1.32', '$8998.68'],
+    ])
+    expect(close).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 260, contract_size: 100 })
+    expect(disposals.map(d => d.isIncomplete)).toEqual([true])
+    expect(dataNotices!.adjustedContracts).toMatchObject([{ transactionIds: [open.id, close.id] }])
+    expect(codes).toEqual(['INCOMPLETE_DISPOSAL', 'ADJUSTED_OPTION_CONTRACT'])
+  })
+
   it('works out a stock split\'s ratio from the shares it added', async () => {
     const { transactions, disposals, codes } = await calculate([
       ['05/04/2026', 'Buy', 'SNDK', '50', '$400.00', '', '-$20000.00'],

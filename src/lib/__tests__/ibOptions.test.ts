@@ -27,6 +27,11 @@ async function calculate(rows: GenericTransaction[], referenceDate = '2025-01-01
 }
 
 describe('Interactive Brokers option history', () => {
+  it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
+    const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270115C00260000,-1,3,300,0,300')
+    expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 260, option_type: 'CALL' })
+  })
+
   it('closes a written option bought back under the ticker its company changed to', async () => {
     const result = await calculate(statement('rename',
       '2021-09-17,U123,Put,Sell,FUSE  211015P00010000,-1,3,300,0,300',

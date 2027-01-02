@@ -133,10 +133,11 @@ interface ParsedIBOptionsSymbol {
 
 /**
  * Check if an IB symbol represents an options contract
- * IB format: SYMBOL<spaces>YYMMDDX######## (e.g., "GLD   270115C00580000")
+ * IB format: SYMBOL<spaces>YYMMDDX######## (e.g., "GLD   270115C00580000"). A
+ * contract adjusted after a corporate action has a digit after the ticker.
  */
 function isIBOptionsSymbol(symbol: string): boolean {
-  return /^[A-Z]+\s+\d{6}[CP]\d{8}$/.test(symbol)
+  return /^[A-Z]+\d?\s+\d{6}[CP]\d{8}$/.test(symbol)
 }
 
 /**
@@ -144,7 +145,7 @@ function isIBOptionsSymbol(symbol: string): boolean {
  * Example: "GLD   270115C00580000" → { underlying: "GLD", expirationDate: "2027-01-15", strikePrice: 580, optionType: "CALL" }
  */
 function parseIBOptionsSymbol(symbol: string): ParsedIBOptionsSymbol | null {
-  const match = symbol.match(/^([A-Z]+)\s+(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/)
+  const match = symbol.match(/^([A-Z]+\d?)\s+(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/)
   if (!match) return null
 
   const [, underlying, yy, mm, dd, typeChar, strikeStr] = match

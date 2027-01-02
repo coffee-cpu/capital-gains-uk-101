@@ -1,5 +1,6 @@
 import { ibStatementRows, replayIBOptions } from './ibOptions'
 import { ambiguousAssetRows, holdingSymbol, isCryptoasset } from './assetIdentity'
+import { findAdjustedContracts } from './corporateActions/adjustedContracts'
 import { resolveOptionSplits } from './corporateActions/optionSplits'
 import { applyTickerChanges, findTickerChanges } from './corporateActions/tickerChanges'
 import { deduplicateTransactions } from '../utils/deduplication'
@@ -112,6 +113,7 @@ export async function runPipeline(
     inferredSplitRatios,
     splitsWithoutRatio: findSplitsWithoutRatio(withAutoSplits),
     optionSplitsNotApplied: optionSplits.unresolved,
+    adjustedContracts: findAdjustedContracts(withAutoSplits),
     autoSplits,
     splitDataUnavailableYears: autoSplits ? [...(source.unavailableYears ?? [])].sort((a, b) => a - b) : [],
   }

@@ -259,6 +259,8 @@ export interface DataNotices {
     id: string; symbol: string; date: string; source: string
     reason: 'no-open-position' | 'ratio-mismatch' | 'ambiguous'
   }[]
+  /** Option positions closed under an adjusted contract (e.g. MOD1), which are never matched automatically */
+  adjustedContracts?: { from: string; to: string; transactionIds: string[] }[]
   /** Whether community split data was looked up (the auto-splits setting) */
   autoSplits?: boolean
   /** Years of community split data that could not be downloaded or read from the cache */
