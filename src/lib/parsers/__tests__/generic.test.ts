@@ -410,6 +410,28 @@ describe('Generic CSV Parser - number and date validation', () => {
     ])
   })
 
+  it.each(['DIVIDEND', 'INTEREST', 'FEE', 'TAX', 'TAX_ON_DIVIDEND', 'TAX_ON_INTEREST'])(
+    'reports missing and malformed %s amounts without dropping valid zero totals', type => {
+      const skipped: SkippedRow[] = []
+      const rows = ['', '£1O0', '5x', '0', '(1,234.50)'].map(total => row({ type, total }))
+      const result = normalizeGenericTransactions(rows, 'f', skipped)
+      expect(result.map(tx => tx.total)).toEqual([0, -1234.5])
+      expect(skipped.map(s => s.row)).toEqual([2, 3, 4])
+    }
+  )
+
+  it('accepts explicit dividend and tax amounts without a total, but checks supplied fields', () => {
+    const skipped: SkippedRow[] = []
+    const dividend = row({ type: 'DIVIDEND', gross_dividend: '20', total: '' })
+    const tax = row({ type: 'TAX_ON_INTEREST', withholding_tax: '-1', total: '' })
+    const result = normalizeGenericTransactions([
+      dividend, tax, { ...dividend, total: '1O' }, { ...tax, fee: '5x' },
+      row({ type: 'INTEREST', total: '', withholding_tax: '2' }),
+    ], 'f', skipped)
+    expect(result).toMatchObject([{ grossDividend: 20 }, { withholdingTax: -1 }])
+    expect(skipped.map(s => s.row)).toEqual([4, 5, 6])
+  })
+
   it('accepts zero cost, fractional quantities and numbers written by Generic CSV export', () => {
     const result = normalizeGenericTransactions([
       row({ quantity: '1e-8', price: '0', fee: '', total: '' }),

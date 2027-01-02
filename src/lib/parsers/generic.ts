@@ -105,7 +105,7 @@ function normalizeGenericRow(
     !isFiatCurrency(currency) && parseTradeNumber(row['total']) === parseTradeNumber(row['quantity'])
   const amounts = parseRowAmounts(type, symbol, {
     quantity: row['quantity'], price: quoteLeg ? '1' : row['price'], total: row['total'], fee: row['fee'],
-  })
+  }, 'all')
   if (amounts.kind === 'invalid') return amounts.reason
   const { quantity, price, total } = amounts
   let { fee } = amounts
@@ -114,6 +114,15 @@ function normalizeGenericRow(
   const withholdingTax = parseTradeNumber(row['withholding_tax'])
   if (row['gross_dividend']?.trim() && grossDividend === undefined) return 'invalid gross_dividend'
   if (row['withholding_tax']?.trim() && withholdingTax === undefined) return 'invalid withholding_tax'
+
+  // The income summaries use these explicit values in preference to total.
+  if (total === null) {
+    if (type === 'DIVIDEND' && grossDividend === undefined) return 'DIVIDEND requires total or gross_dividend'
+    if ((type === 'TAX_ON_DIVIDEND' || type === 'TAX_ON_INTEREST') && withholdingTax === undefined) {
+      return `${type} requires total or withholding_tax`
+    }
+    if (type === 'INTEREST' || type === 'FEE' || type === 'TAX') return `${type} requires total`
+  }
 
   if (type === TransactionType.DIVIDEND && withholdingTax && grossDividend === undefined) {
     return 'DIVIDEND requires gross_dividend when withholding_tax is non-zero'

@@ -42,19 +42,32 @@ type ParsedAmounts =
 
 /** For formats with a unit price and positive quantities on both sides of a trade.
  * Other events (including signed option expiries) retain their broker conventions. */
-export function parseRowAmounts(type: TransactionTypeValue, symbol: string, raw: RawAmounts): ParsedAmounts {
+export function parseRowAmounts(
+  type: TransactionTypeValue,
+  symbol: string,
+  raw: RawAmounts,
+  validate: 'trades' | 'all' = 'trades',
+): ParsedAmounts {
   const isTrade = type === 'BUY' || type === 'SELL'
-  const read = isTrade ? parseTradeNumber : parseNumber
+  const read = isTrade || validate === 'all' ? parseTradeNumber : parseNumber
   const quantity = read(raw.quantity) ?? null
   const price = read(raw.price) ?? null
   const total = read(raw.total) ?? null
   const fee = read(raw.fee) ?? null
-  if (!isTrade) return { kind: 'other', quantity, price, total, fee }
+  if (isTrade || validate === 'all') {
+    if (raw.total?.trim() && total === null) return { kind: 'invalid', reason: `invalid ${type} total` }
+    if (raw.fee?.trim() && fee === null) return { kind: 'invalid', reason: `invalid ${type} fee` }
+  }
+  if (!isTrade) {
+    if (validate === 'all') {
+      if (raw.quantity?.trim() && quantity === null) return { kind: 'invalid', reason: `invalid ${type} quantity` }
+      if (raw.price?.trim() && price === null) return { kind: 'invalid', reason: `invalid ${type} price` }
+    }
+    return { kind: 'other', quantity, price, total, fee }
+  }
 
   if (!symbol?.trim()) return { kind: 'invalid', reason: `${type} requires a symbol` }
   if (quantity === null || quantity <= 0) return { kind: 'invalid', reason: `${type} requires a positive quantity` }
   if (price === null || price < 0) return { kind: 'invalid', reason: `${type} requires a non-negative price` }
-  if (raw.total?.trim() && total === null) return { kind: 'invalid', reason: `invalid ${type} total` }
-  if (raw.fee?.trim() && fee === null) return { kind: 'invalid', reason: `invalid ${type} fee` }
   return { kind: 'trade', quantity, price, total, fee }
 }

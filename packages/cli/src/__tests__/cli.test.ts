@@ -474,6 +474,23 @@ describe('cgt-visualiser CLI', () => {
       expect(warning!.message).toContain('row 3: unrecognised type "SEL"')
     })
 
+    it('fails strict mode instead of reading a numeric prefix as dividend or interest income', async () => {
+      const file = join(tmp, 'income.csv')
+      writeFileSync(file, [
+        'date,type,symbol,currency,quantity,price,total,fee',
+        '2024-05-01,BUY,XYZ,GBP,10,5,50,0',
+        '2024-06-01,DIVIDEND,XYZ,GBP,,,£1O0,',
+        '2024-06-01,INTEREST,XYZ,GBP,,,5x,',
+        '2024-06-02,DIVIDEND,XYZ,GBP,,,10,',
+        '2024-07-01,SELL,XYZ,GBP,10,7,70,0',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings).toMatchObject([{ code: 'SKIPPED_ROWS' }])
+      expect(report.taxYears[0]).toMatchObject({ dividends: { grossGbp: 10 }, interest: { grossGbp: 0 } })
+    })
+
     it('fails strict mode for a malformed IB gross amount used to derive the price', async () => {
       const file = join(tmp, 'ib.csv')
       writeFileSync(file, [
