@@ -52,6 +52,24 @@ test.describe('IssuesPanel', () => {
     expect((await download).suggestedFilename()).toMatch(/\.pdf$/)
   })
 
+  test('warns about old Coinbase Pro swap fees after resuming a saved conversion', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'legacy.csv', mimeType: 'text/csv',
+      buffer: Buffer.from([
+        'date,type,symbol,currency,quantity,price,total,fee,notes,asset_class',
+        '2024-05-11,BUY,LINK,GBP,10,5,50,0,Trade ID: 1,crypto',
+        '2024-07-11,SELL,LINK,GBP,10,9,90,10,[Crypto-to-Crypto Disposal] Trade ID: 2,crypto',
+        '2024-07-11,BUY,ETH,GBP,9,10,90,0,[Crypto-to-Crypto Acquisition] Trade ID: 2,crypto',
+      ].join('\n')),
+    })
+    await expect(page.getByTestId('tax-status')).toBeVisible()
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await (await getIssuesPanelButton(page)).click()
+    await expect(page.getByText(/may count the same swap fee twice/)).toBeVisible()
+    await expect(page.getByText(/Start a new session and import the original Coinbase Pro/)).toBeVisible()
+  })
+
   test('groups inferred IB short expiries under one note without a warning', async ({ page }) => {
     await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures', 'ib-written-options.csv'))
     const button = await getIssuesPanelButton(page)

@@ -396,6 +396,25 @@ describe('cgt-visualiser CLI', () => {
       expect(report.warnings).toMatchObject([{ code: 'COINBASE_PRO_FILL_CONFLICT', details: ['LINK-ETH:17'] }])
     })
 
+    it('warns in strict mode for a Generic CSV converted before the Coinbase Pro fee correction', async () => {
+      const file = join(tmp, 'old-conversion.csv')
+      writeFileSync(file, [
+        'date,type,symbol,currency,quantity,price,total,fee,notes,asset_class',
+        '2024-05-11,BUY,LINK,GBP,10,5,50,0,Trade ID: 1,crypto',
+        '2024-07-11,SELL,LINK,GBP,10,9,90,10,[Crypto-to-Crypto Disposal] Trade ID: 2,crypto',
+        '2024-07-11,BUY,ETH,GBP,9,10,90,0,[Crypto-to-Crypto Acquisition] Trade ID: 2,crypto',
+        '2024-09-11,SELL,ETH,GBP,9,10,90,0,Trade ID: 3,crypto',
+      ].join('\n'))
+      const { code, stdout } = await run(['calculate', file, '--strict', ...OFFLINE])
+      const report: CalculateReport = JSON.parse(stdout)
+      expect(code).toBe(3)
+      expect(report.warnings).toMatchObject([{
+        code: 'COINBASE_PRO_LEGACY_SWAP', message: expect.stringContaining('original Coinbase Pro'),
+      }])
+      // Do not guess the original fill or rewrite the old user data.
+      expect(report.taxYears[0].netGainOrLossGbp).toBe(30)
+    })
+
     it('warns when rows repeated across overlapping files are counted once', async () => {
       const header = 'date,type,symbol,currency,quantity,price,total,fee\n'
       const buy = '2024-05-01,BUY,VOD,GBP,100,1.00,100,0\n'

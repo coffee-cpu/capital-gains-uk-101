@@ -88,6 +88,25 @@ describe('findDataIssues', () => {
     expect(check({ broker_transaction_id: 'LINK-ETH:18', total: 999 })).toEqual([])
   })
 
+  it.each(['Coinbase Pro', 'Generic CSV'])('warns on the old GBP swap fee pattern from %s without relying on stored IDs', source => {
+    const base = { source, currency: 'GBP', total: 90, price: 10 }
+    const sale = tx({ ...base, id: 'saved-1', symbol: 'LINK', type: 'SELL', price: 9, fee: 10,
+      notes: '[Crypto-to-Crypto Disposal] Trade ID: 2' })
+    const purchase = tx({ ...base, id: 'saved-2', symbol: 'ETH', quantity: 9, fee: 0,
+      notes: '[Crypto-to-Crypto Acquisition] Trade ID: 2' })
+    const check = (...transactions: EnrichedTransaction[]) => findDataIssues({ transactions, disposals: [] })
+    expect(check(purchase, sale)).toMatchObject([{
+      code: 'COINBASE_PRO_LEGACY_SWAP', severity: 'warning', count: 1, transactionIds: ['saved-1'],
+    }])
+    expect(check({ ...sale, fee: 5 }, { ...purchase, fee: 5 })).toEqual([])
+    expect(check({ ...sale, fee: 0 }, purchase)).toEqual([])
+    expect(check(sale, { ...purchase, total: 100 })).toEqual([])
+    expect(check(sale, { ...purchase, id: 'different-2' })).toEqual([])
+    expect(check(sale, { ...purchase, notes: '[Crypto-to-Crypto Acquisition] Trade ID: 3' })).toEqual([])
+    expect(check(sale, { ...purchase, date: '2024-06-11' })).toEqual([])
+    expect(check({ ...sale, currency: 'ETH' }, { ...purchase, currency: 'ETH' })).toEqual([])
+  })
+
   it('lists the affected transactions', () => {
     const failed = tx({ id: 'fx', fx_error: 'No rate' })
     const unknown = tx({ id: 'unk', type: 'UNKNOWN' })

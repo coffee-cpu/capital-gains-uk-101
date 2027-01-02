@@ -1,4 +1,5 @@
 import { conflictingCoinbaseProFills } from '../../utils/deduplication'
+import { legacySwapSales } from '../legacyCoinbasePro'
 import { holdingKey } from '../assetIdentity'
 import type { DataNotices, DisposalRecord, Section104Pool, TaxYearSummary } from '../../types/cgt'
 import type { EnrichedTransaction } from '../../types/transaction'
@@ -35,6 +36,9 @@ export function importWarnings(transactions: EnrichedTransaction[], notices?: Da
   }
   if (conflictingCoinbaseProFills(transactions).size) {
     warnings.push('Conflicting amounts for the same Coinbase Pro trade ID. Trades may be counted twice. Check the original files.')
+  }
+  if (legacySwapSales(transactions).length) {
+    warnings.push('An older Coinbase Pro import may count the same swap fee twice. Recalculate from the original fills.')
   }
   const unknown = transactions.filter(tx => tx.type === 'UNKNOWN').length
   if (unknown) warnings.push(`Excluded ${unknown} transaction${unknown === 1 ? '' : 's'} with an unrecognised type. Check for missing trades.`)
