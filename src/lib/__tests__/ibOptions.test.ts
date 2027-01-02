@@ -57,6 +57,16 @@ describe('Interactive Brokers option history', () => {
     })
   })
 
+  it('uses the stated side for sales with signed or unsigned quantities', async () => {
+    for (const close of [sale, sale.replace(',-1,3,', ',1,3,')]) {
+      const result = await calculate(statement('a', buy, close))
+      expect(result.disposals).toMatchObject([{
+        disposal: { type: 'OPTIONS_SELL_TO_CLOSE', date: '2024-07-05' }, gainOrLossGbp: 200,
+      }])
+      expect(findDataIssues(result)).toEqual([])
+    }
+  })
+
   it('reads an adjusted contract, whose ticker ends in a digit, as an option', () => {
     const [tx] = statement('adjusted', '2026-10-05,U123,Call,Sell,MOD1  270319C00200000,-1,3,300,0,300')
     expect(tx).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, option_type: 'CALL' })
@@ -151,8 +161,8 @@ describe('Interactive Brokers option history', () => {
     expect(rows.map(tx => tx.type)).toEqual(['OPTIONS_BUY_TO_OPEN', 'OPTIONS_EXPIRED'])
   })
 
-  it('does not assume a worthless expiry when an assignment omits the contract count', async () => {
-    const assignment = second.replace(',Buy,', ',Assignment,').replace(',1,2,-200', ',,2,-58000')
+  it.each(['', '-', '0', '1O', '1.5'])('suppresses expiry for an unreadable assignment count "%s"', async count => {
+    const assignment = second.replace(',Buy,', ',Assignment,').replace(',1,2,-200', `,${count},2,-58000`)
     const result = await calculate(statement('a', short, assignment.replace('GLD   ', 'GLD ')))
     expect(result.transactions.map(tx => tx.type)).toEqual(['OPTIONS_SELL_TO_OPEN', 'OPTIONS_ASSIGNED'])
     expect(result.disposals).toMatchObject([{ isIncomplete: true, gainOrLossGbp: 0 }])

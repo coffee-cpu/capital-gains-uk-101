@@ -841,6 +841,53 @@ describe('Interactive Brokers Parser', () => {
       expect(result[1].type).toBe(TransactionType.OPTIONS_SELL_TO_CLOSE)
     })
 
+    it.each([
+      ['Buy', 'Symbol', 'GLD   250229C00580000', 'expiry'],
+      ['Sell', 'Symbol', 'GLD   250620P00000000', 'strike'],
+      ['Buy', 'Symbol', 'GLD   250620C0058O000', 'symbol'],
+      ['Buy', 'Symbol', 'GLD   250620C0058000', 'symbol'],
+      ['Sell', 'Quantity', '-1.5', 'Quantity'],
+      ['Buy', 'Quantity', '9007199254740992', 'Quantity'],
+      ['Assignment', 'Date', '2025-04-31', 'date'],
+      ['Assignment', 'Symbol', '-', 'symbol'],
+      ['Assignment', 'Symbol', 'GLD', 'trade side'],
+      ['Buy', 'Symbol', 'BRK B 250620C00400000', 'unsupported'],
+      ['Assignment', 'Gross Amount ', '1O0', 'Gross Amount'],
+      ['Assignment', 'Commission', '-1x', 'Commission'],
+    ])('reports invalid %s %s "%s" before replay', (side, field, value, reason) => {
+      const row = createIBRow({
+        Section: 'Transaction History', RowType: 'Data', Date: '2024-04-16',
+        'Transaction Type': side, Symbol: 'GLD   250620C00580000', Quantity: '1',
+        'Gross Amount ': '-100', Commission: '-', [field]: value,
+      })
+      const skipped: SkippedRow[] = []
+      expect(normalizeInteractiveBrokersTransactions([row], 'file', skipped)).toEqual([])
+      expect(skipped).toMatchObject([{ reason: expect.stringContaining(reason) }])
+    })
+
+    it('does not invent a purchase for an assignment with only a share ticker', () => {
+      const skipped: SkippedRow[] = []
+      const rows = ['-', '58000'].map(amount => createIBRow({
+        Section: 'Transaction History', RowType: 'Data', Date: '2024-06-20',
+        'Transaction Type': 'Assignment', Symbol: 'GLD', Quantity: '-100', 'Gross Amount ': amount,
+      }))
+      expect(normalizeInteractiveBrokersTransactions(rows, 'f', skipped)).toEqual([])
+      expect(skipped).toHaveLength(2)
+      for (const row of skipped) expect(row.reason).toContain('trade side')
+    })
+
+    it('allows leap-day contracts, signed assignments without proceeds and fractional shares', () => {
+      const base = { Section: 'Transaction History', RowType: 'Data', Date: '2024-02-12', Commission: '-' }
+      const rows = [
+        createIBRow({ ...base, 'Transaction Type': 'Assignment', Symbol: 'GOOGL1240229P00000500', Quantity: '-2', 'Gross Amount ': '-' }),
+        createIBRow({ ...base, 'Transaction Type': 'Buy', Symbol: 'GOOGL', Quantity: '0.25', 'Gross Amount ': '-10' }),
+      ]
+      expect(normalizeInteractiveBrokersTransactions(rows, 'file')).toMatchObject([
+        { type: 'OPTIONS_ASSIGNED', expiration_date: '2024-02-29', strike_price: 0.5, quantity: 2, total: null },
+        { type: 'BUY', quantity: 0.25 },
+      ])
+    })
+
     it('should classify Assignment as OPTIONS_ASSIGNED regardless of position', () => {
       const rows = [
         createIBRow({

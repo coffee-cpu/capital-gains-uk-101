@@ -3,6 +3,7 @@ import { RawCSVRow, BrokerType } from '../../types/broker'
 import { SkippedRow } from '../../types/brokerDefinition'
 import { CSVPreprocessor } from './fileUtils'
 import { parseISODate, parseNumber } from './parsingUtils'
+import { OCC_SYMBOL } from '../assetIdentity'
 import { parseTradeNumber } from './tradeAmounts'
 
 /**
@@ -132,30 +133,25 @@ interface ParsedIBOptionsSymbol {
 }
 
 /**
- * Check if an IB symbol represents an options contract
- * IB format: the ticker padded to six characters, then YYMMDDX######## (e.g.,
- * "GLD   270115C00580000"). A contract adjusted after a corporate action has a
- * digit after the ticker, which can use up the padding ("GOOGL1270115C00580000").
+ * OCC symbols encode YYMMDD, call/put and the strike in thousandths.
+ * Distinguish an ordinary share from an unreadable contract so a broken
+ * option cannot silently enter the share pool.
  */
-function isIBOptionsSymbol(symbol: string): boolean {
-  return /^[A-Z]+\d?\s*\d{6}[CP]\d{8}$/.test(symbol)
-}
-
-/**
- * Parse IB options symbol format
- * Example: "GLD   270115C00580000" → { underlying: "GLD", expirationDate: "2027-01-15", strikePrice: 580, optionType: "CALL" }
- */
-function parseIBOptionsSymbol(symbol: string): ParsedIBOptionsSymbol | null {
-  const match = symbol.match(/^([A-Z]+\d?)\s*(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/)
-  if (!match) return null
-
-  const [, underlying, yy, mm, dd, typeChar, strikeStr] = match
-  return {
-    underlying,
-    expirationDate: `20${yy}-${mm}-${dd}`,
-    strikePrice: parseInt(strikeStr, 10) / 1000,
-    optionType: typeChar === 'C' ? 'CALL' : 'PUT',
+function parseIBOptionsSymbol(symbol: string): ParsedIBOptionsSymbol | SkippedRow | null {
+  const match = OCC_SYMBOL.exec(symbol)
+  if (!match) {
+    if (/\d{6}[CP][A-Z0-9]{8}$/i.test(symbol) || /\s+\d{6}(?:[CP]\d+|[A-Z]\d{8})$/i.test(symbol)) {
+      return { reason: 'invalid or unsupported option symbol' }
+    }
+    return null
   }
+
+  const [, underlying, terms] = match
+  const expirationDate = parseISODate(`20${terms.slice(0, 2)}-${terms.slice(2, 4)}-${terms.slice(4, 6)}`)
+  if (!expirationDate) return { reason: 'invalid option expiry' }
+  const strikePrice = Number(terms.slice(7)) / 1000
+  if (!strikePrice) return { reason: 'invalid option strike' }
+  return { underlying, expirationDate, strikePrice, optionType: terms[6] === 'C' ? 'CALL' : 'PUT' }
 }
 
 /**
@@ -282,7 +278,7 @@ function normalizeIBTransactionHistoryRow(
   // Parse date (format: YYYY-MM-DD)
   const date = parseISODate(dateStr)
   if (!date) {
-    if (transactionType === 'Buy' || transactionType === 'Sell') {
+    if (TRADE_TYPES.has(transactionType)) {
       return { reason: `${transactionType} ${row['Symbol'] || ''} has an invalid date "${dateStr ?? ''}"` }
     }
     return null
@@ -392,67 +388,64 @@ function normalizeTradeRow(
   const symbol = row['Symbol']?.trim()
   const assignment = transactionType === 'Assignment'
   if (!symbol || symbol === '-') {
-    return assignment ? null : { reason: `${transactionType} on ${date} has no symbol` }
+    return { reason: `${transactionType} on ${date} has no symbol` }
   }
 
-  // An assignment can lack quantity and proceeds. Keep it for the option
-  // replay, which reports incomplete assignment history separately.
-  const read = assignment ? parseNumber : parseTradeNumber
-  const rawQuantity = read(row['Quantity']) || null
+  const trade = `${transactionType} ${symbol} on ${date}`
+  const parsed = parseIBOptionsSymbol(symbol)
+  if (parsed && 'reason' in parsed) return { reason: `${trade} has an ${parsed.reason}` }
+
+  // A share leg needs a side. Assignment alone doesn't tell us whether
+  // the shares were bought or sold, and the quantity may be unsigned.
+  if (assignment && !parsed) {
+    return { reason: `${trade} has no option contract or explicit trade side. Check the underlying share trade against the statement.` }
+  }
+
+  // Keep an assignment with an unknown count. Replay needs the row to
+  // suppress a guessed expiry and report IB_OPTION_HISTORY.
+  const rawQuantity = parseTradeNumber(row['Quantity'])
+  const validCount = !parsed || Number.isSafeInteger(rawQuantity)
+  const quantity = rawQuantity && validCount ? Math.abs(rawQuantity) : null
+  if (quantity === null && !assignment) {
+    return { reason: `${trade} requires a non-zero ${parsed ? 'integer ' : ''}Quantity` }
+  }
+  const rawGross = (row['Gross Amount '] || row['Gross Amount'])?.trim()
+  const grossAmount = parseGrossAmount(row, parseTradeNumber)
+  if (grossAmount === null && (!assignment || (rawGross && rawGross !== '-'))) {
+    return { reason: `${trade} requires a valid Gross Amount` }
+  }
   const rawCommission = row['Commission']?.trim()
-  const parsedCommission = read(rawCommission)
-  const grossAmount = parseGrossAmount(row, read)
-  if (!assignment) {
-    const trade = `${transactionType} ${symbol} on ${date}`
-    if (rawQuantity === null) return { reason: `${trade} requires a non-zero Quantity` }
-    if (grossAmount === null) return { reason: `${trade} requires a valid Gross Amount` }
-    if (rawCommission && rawCommission !== '-' && parsedCommission === undefined) {
-      return { reason: `${trade} has an invalid Commission` }
-    }
+  const parsedCommission = parseTradeNumber(rawCommission)
+  if (rawCommission && rawCommission !== '-' && parsedCommission === undefined) {
+    return { reason: `${trade} has an invalid Commission` }
   }
   const commission = Math.abs(parsedCommission ?? 0)
 
   // IB quantities can be negative for sells. Gross Amount is in the base currency.
   const total = grossAmount !== null ? Math.abs(grossAmount) : null
-  const quantity = rawQuantity !== null ? Math.abs(rawQuantity) : null
   const price = total !== null && quantity !== null && quantity > 0 ? total / quantity : null
 
-  // Check if this is an options trade
-  if (isIBOptionsSymbol(symbol)) {
-    const parsed = parseIBOptionsSymbol(symbol)
-    if (!parsed) return null
-
-    // Opening or closing depends on trades in other statements. Store only
-    // the side and contract here. The pipeline replays the combined history.
-    const type = assignment ? TransactionType.OPTIONS_ASSIGNED
-      : (rawQuantity ?? 0) > 0 ? TransactionType.BUY : TransactionType.SELL
-
-    return {
-      ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
-      symbol,
-      type,
-      quantity,
-      price,
-      total,
-      fee: commission || null,
-      notes: assignment ? 'Options Assignment' : null,
-      underlying_symbol: parsed.underlying,
-      option_type: parsed.optionType,
-      strike_price: parsed.strikePrice,
-      expiration_date: parsed.expirationDate,
-      // IB Gross Amount already includes the 100-share contract multiplier, so don't set contract_size
-    }
-  }
-
-  return {
+  // The side is explicit even when a sale's quantity is unsigned. Only
+  // opening vs closing depends on trades in other statements.
+  const side = transactionType === 'Sell' ? TransactionType.SELL : TransactionType.BUY
+  const tradeRow = {
     ...createBaseTransaction(fileId, rowIndex, baseCurrency, date, description),
     symbol,
-    type: transactionType === 'Sell' ? TransactionType.SELL : TransactionType.BUY,
+    type: assignment ? TransactionType.OPTIONS_ASSIGNED : side,
     quantity,
     price,
     total,
     fee: commission || null,
     notes: assignment ? 'Options Assignment' : null,
+  }
+  if (!parsed) return tradeRow
+  // IB Gross Amount already includes the multiplier, so omit contract_size.
+  return {
+    ...tradeRow,
+    underlying_symbol: parsed.underlying,
+    option_type: parsed.optionType,
+    strike_price: parsed.strikePrice,
+    expiration_date: parsed.expirationDate,
   }
 }
 
