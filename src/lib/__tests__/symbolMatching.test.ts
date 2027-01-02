@@ -116,4 +116,13 @@ describe('matchSymbolsByIsin and ticker changes', () => {
     ])
     expect(transactions.map(tx => tx.symbol)).toEqual(['ML', 'ML', 'ML'])
   })
+
+  it('names a holding by its later ticker when the old one was also used across an ISIN change', () => {
+    const { transactions } = matchSymbolsByIsin([
+      tx('a-1', 'FUSE', 'US36118N1028', 'Trading 212', '2021-03-01'),
+      tx('a-2', 'FUSE', 'US60938K1060', 'Trading 212', '2021-09-22'),
+      tx('a-3', 'ML', 'US60938K1060', 'Trading 212', '2021-12-01', 'SELL'),
+    ])
+    expect(transactions.map(tx => tx.symbol)).toEqual(['ML', 'ML', 'ML'])
+  })
 })

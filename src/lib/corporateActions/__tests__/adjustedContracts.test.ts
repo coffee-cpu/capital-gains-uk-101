@@ -35,6 +35,12 @@ describe('applyAdjustedContracts', () => {
     expect(found.map(f => f.transactionIds)).toEqual([['a', 'b', 'c']])
   })
 
+  it('follows a position whose adjusted contract was bought again after it was sold', () => {
+    const again = trade('c', '2026-11-02', 'OPTIONS_BUY_TO_OPEN', 'MOD1', 2)
+    const { transactions } = applyAdjustedContracts([open, close, again].reverse())
+    expect(transactions.find(tx => tx.id === 'a')!.holding_symbol).toBe(close.symbol)
+  })
+
   it.each([
     ['the original position was closed', [open, trade('x', '2026-07-01', 'OPTIONS_SELL_TO_CLOSE', 'MOD', 2), close]],
     ['the original was opened later', [{ ...open, date: '2026-11-02' }, close]],

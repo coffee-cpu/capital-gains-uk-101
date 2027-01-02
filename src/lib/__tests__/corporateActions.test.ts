@@ -20,13 +20,13 @@ async function calculate(rows: Row[]) {
   const { transactions } = importCSVText(csv, 'schwab')
   expect(transactions).toHaveLength(rows.length)
   const result = (await runPipeline(transactions, { autoSplits: false }))!
-  const codes = findDataIssues({
+  const issues = findDataIssues({
     transactions: result.transactions,
     disposals: result.disposals,
     dataNotices: result.dataNotices,
     metadata: result.metadata,
-  }).map(issue => issue.code)
-  return { ...result, codes }
+  })
+  return { ...result, issues, codes: issues.map(issue => issue.code) }
 }
 
 /** Price × contracts × 100, in GBP at the trade's own rate, as the statement has it */
@@ -49,6 +49,24 @@ describe('corporate actions', () => {
     expect(disposals).toHaveLength(1)
     expect(disposals[0].isIncomplete).toBe(false)
     expect(disposals[0].allowableCostsGbp).toBeCloseTo(contractValueGbp(open) + open.fee_gbp! + close.fee_gbp!, 6)
+    expect(codes).toEqual([])
+  })
+
+  it('keeps a strike traded before a split apart from the same strike created by it', async () => {
+    const { transactions, disposals, codes } = await calculate([
+      ['06/14/2021', 'Buy to Open', 'NVDA 01/21/2022 720.00 C', '3', '$120.00', '$1.98', '-$36001.98'],
+      ['06/16/2021', 'Buy to Open', 'NVDA 01/21/2022 180.00 C', '2', '$550.00', '$1.32', '-$110001.32'],
+      ['07/02/2021', 'Sell to Close', 'NVDA 01/21/2022 180.00 C', '2', '$560.00', '$1.32', '$111998.68'],
+      ['07/20/2021', 'Options Frwd Split', 'NVDA 01/21/2022 180.00 C', '9'],
+      ['12/06/2021', 'Sell to Close', 'NVDA 01/21/2022 180.00 C', '12', '$25.00', '$7.92', '$29992.08'],
+    ])
+    const [carried, closed] = transactions.filter(tx => tx.type === 'OPTIONS_BUY_TO_OPEN')
+
+    expect(disposals.map(d => d.isIncomplete)).toEqual([false, false])
+    expect(disposals.map(d => d.allowableCostsGbp - d.disposal.fee_gbp!)).toEqual([
+      expect.closeTo(contractValueGbp(closed) + closed.fee_gbp!, 6),
+      expect.closeTo(contractValueGbp(carried) + carried.fee_gbp!, 6),
+    ])
     expect(codes).toEqual([])
   })
 
@@ -112,15 +130,16 @@ describe('corporate actions', () => {
     expect(codes).toEqual(['TICKER_CHANGE_APPLIED'])
   })
 
-  it('matches an adjusted contract at the original contract\'s cost, and says so', async () => {
-    const { transactions: [open, close], disposals, codes } = await calculate([
+  it('matches an adjusted contract at the original contract\'s cost, and warns that it did', async () => {
+    const { transactions: [open, close], disposals, issues } = await calculate([
       ['06/10/2026', 'Buy to Open', 'MOD 03/19/2027 200.00 C', '2', '$30.00', '$1.32', '-$6001.32'],
       ['10/05/2026', 'Sell to Close', 'MOD1 03/19/2027 200.00 C', '2', '$45.00', '$1.32', '$8998.68'],
     ])
     expect(close).toMatchObject({ underlying_symbol: 'MOD1', strike_price: 200, contract_size: 100 })
     expect(disposals.map(d => d.isIncomplete)).toEqual([false])
     expect(disposals[0].allowableCostsGbp).toBeCloseTo(contractValueGbp(open) + open.fee_gbp! + close.fee_gbp!, 6)
-    expect(codes).toEqual(['ADJUSTED_OPTION_CONTRACT'])
+    expect(issues.map(({ code, severity }) => [code, severity])).toEqual([['ADJUSTED_OPTION_CONTRACT', 'warning']])
+    expect(issues[0].description).toContain('bought after the change')
   })
 
   it('works out a stock split\'s ratio from the shares it added', async () => {

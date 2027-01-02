@@ -55,6 +55,47 @@ describe('resolveOptionSplits', () => {
     const { adjustments, unresolved } = resolveOptionSplits([
       buy('a', '2021-06-07', 800, 2), buy('b', '2021-06-07', 600, 2), split('s', '2021-07-20', 200, 6),
     ])
+    expect(adjustments.get('a')!.holdingSymbol).toBe(contract(200))
+    expect(unresolved).toEqual([])
+  })
+
+  it('restates every earlier contract on the underlying, including one closed before the split', () => {
+    const { adjustments, applied, unresolved } = resolveOptionSplits([
+      buy('a', '2021-06-07', 800, 2),
+      buy('b', '2021-06-10', 200, 3), trade('c', '2021-07-01', 'OPTIONS_SELL_TO_CLOSE', 200, 3),
+      split('s', '2021-07-20', 200, 6),
+      trade('d', '2021-12-06', 'OPTIONS_SELL_TO_CLOSE', 200, 8),
+    ])
+    const closed = { holdingSymbol: contract(50), multiplier: 4, splitIds: ['s'] }
+    expect(Object.fromEntries(adjustments)).toEqual({
+      a: { holdingSymbol: contract(200), multiplier: 4, splitIds: ['s'] }, b: closed, c: closed,
+    })
+    expect(applied).toHaveLength(1)
+    expect(unresolved).toEqual([])
+  })
+
+  it('leaves a contract that expired before the split alone', () => {
+    const { adjustments } = resolveOptionSplits([
+      trade('old', '2021-05-03', 'OPTIONS_BUY_TO_OPEN', 800, 1, { symbol: 'ACME 06/18/2021 800.00 C', expiration_date: '2021-06-18' }),
+      buy('a', '2021-06-07', 800, 2), split('s', '2021-07-20', 200, 6),
+    ])
+    expect([...adjustments.keys()]).toEqual(['a'])
+  })
+
+  it('reports splits of one underlying that give different ratios, as at most one can be right', () => {
+    const { adjustments, unresolved } = resolveOptionSplits([
+      buy('a', '2021-06-07', 800, 2), buy('b', '2021-06-07', 100, 2),
+      split('s1', '2021-07-20', 200, 6), split('s2', '2021-07-20', 50, 2),
+    ])
+    expect(adjustments.size).toBe(0)
+    expect(unresolved.map(u => [u.id, u.reason])).toEqual([['s1', 'ratio-mismatch'], ['s2', 'ratio-mismatch']])
+  })
+
+  it('ignores the same contract held at another broker', () => {
+    const { adjustments, unresolved } = resolveOptionSplits([
+      buy('a', '2021-06-07', 800, 2), split('s', '2021-07-20', 200, 6),
+      trade('ib', '2021-06-07', 'OPTIONS_BUY_TO_OPEN', 800, 2, { source: 'Interactive Brokers', symbol: 'ACME  220916C00800000' }),
+    ])
     expect([...adjustments.keys()]).toEqual(['a'])
     expect(unresolved).toEqual([])
   })

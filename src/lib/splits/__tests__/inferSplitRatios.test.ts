@@ -12,7 +12,7 @@ function row(date: string, type: TransactionWithHolding['type'], quantity: numbe
 }
 const buy = (date: string, quantity: number, overrides = {}) => row(date, 'BUY', quantity, overrides)
 const sell = (date: string, quantity: number, overrides = {}) => row(date, 'SELL', quantity, overrides)
-const split = (quantity: number | null, overrides = {}) => row('2026-11-20', 'STOCK_SPLIT', quantity, overrides)
+const split = (quantity: number | null, overrides = {}) => row('2026-11-20', 'STOCK_SPLIT', quantity, { notes: 'Stock split', ...overrides })
 
 function ratioFor(rows: TransactionWithHolding[], optionSplits: { underlying: string; date: string; ratio: number }[] = []) {
   const { transactions, inferred } = inferSplitRatios(rows, optionSplits)
@@ -47,10 +47,9 @@ describe('inferSplitRatios', () => {
     ].reverse())).toBe('8:1')
   })
 
-  it('counts only Schwab\'s shares, including vests and transfers in', () => {
+  it('counts only Schwab\'s shares, including transfers in', () => {
     expect(ratioFor([
-      buy('2026-05-11', 40), buy('2026-05-11', 25, { source: BrokerType.TRADING212 }),
-      buy('2026-05-05', 50, { source: BrokerType.SCHWAB_EQUITY_AWARDS }), row('2026-05-06', 'TRANSFER', 10), split(700),
+      buy('2026-05-11', 90), buy('2026-05-11', 25, { source: BrokerType.TRADING212 }), row('2026-05-06', 'TRANSFER', 10), split(700),
     ])).toBe('8:1')
   })
 
@@ -75,10 +74,23 @@ describe('inferSplitRatios', () => {
       expect(ratioFor([buy('2026-05-11', 50), sell('2026-06-01', 150), buy('2026-07-01', 200), split(700)])).toBeNull())
     it('when the option split on the same date gives another ratio', () =>
       expect(ratioFor([buy('2026-05-11', 50), split(700)], [{ underlying: 'ACME', date: '2026-11-20', ratio: 8 }])).toBeNull())
-    it('when it is a reverse split, whose rows don\'t say how many shares were removed', () =>
-      {
+    it('when it is a reverse split, whose rows don\'t say how many shares were removed', () => {
       expect(ratioFor([buy('2026-05-11', 100), split(50, { notes: 'Reverse split' })])).toBeNull()
       expect(ratioFor([buy('2026-05-11', 100), split(50, { name: 'ACME CORP REVERSE SPLIT' })])).toBeNull()
+    })
+    it('when it was saved by a version that did not record which kind of split it was', () =>
+      expect(ratioFor([buy('2026-05-11', 100), split(50, { notes: null })])).toBeNull())
+    it('when vested shares were moved to the brokerage account, as both files list them', () =>
+      expect(ratioFor([
+        buy('2026-05-05', 100, { source: BrokerType.SCHWAB_EQUITY_AWARDS }), row('2026-05-06', 'TRANSFER', 100), split(400),
+      ])).toBeNull())
+    it.each([[100, 350, '9:2'], [100, 450, '11:2'], [100, 75, '7:4']])('when %i held and %i added make an unlikely %s', (held, added) =>
+      expect(ratioFor([buy('2026-05-11', held), split(added)])).toBeNull())
+    it('when an earlier split has no ratio, so the shares held then are not known', () => {
+      const { inferred } = inferSplitRatios([
+        buy('2024-05-04', 100), row('2025-02-03', 'STOCK_SPLIT', null, { notes: 'Stock split' }), split(3600),
+      ], [])
+      expect(inferred).toEqual([])
     })
     it('when it came from a broker whose split quantities are not additions', () =>
       expect(ratioFor([buy('2026-05-11', 100, { source: BrokerType.REVOLUT }), split(700, { source: BrokerType.REVOLUT })])).toBeNull())

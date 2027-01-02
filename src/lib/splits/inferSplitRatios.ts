@@ -3,13 +3,14 @@ import type { TransactionWithHolding } from '../../types/transaction'
 import { holdingKey, holdingSymbol } from '../assetIdentity'
 import { groupBy, QUANTITY_EPSILON } from '../cgt/utils'
 import { extractStockSplits } from '../enrichment/enrichers/splitEnricher'
+import { FORWARD_SPLIT_NOTE } from '../parsers/schwab'
 import { findSplitsWithoutRatio } from './splitLookupService'
 import { withinSplitWindow } from './splitWindow'
 
 /** Highest ratio worth believing. Chipotle's 50:1 in 2024 is among the largest; missing purchases make it look larger. */
 const MAX_RATIO = 50
-/** 3:2, 4:3 and 5:4 splits happen. Past that, any holding would "fit" some ratio. */
-const MAX_OLD_SHARES = 4
+/** The only ratios accepted that aren't to one. Allow more, and a wrong holding would "fit" one of them. */
+const FRACTIONAL_RATIOS = [[3, 2], [4, 3], [5, 4]]
 
 export interface InferredSplitRatio {
   id: string
@@ -40,7 +41,7 @@ export function inferSplitRatios(
   const inferred: InferredSplitRatio[] = []
   const uncovered = new Set(findSplitsWithoutRatio(transactions).map(split => split.id))
   const pending = transactions
-    .filter(tx => uncovered.has(tx.id) && tx.source === BrokerType.SCHWAB && !isReverseSplit(tx) && tx.quantity)
+    .filter(tx => uncovered.has(tx.id) && isForwardSplit(tx) && tx.quantity)
     .sort((a, b) => a.date.localeCompare(b.date))
 
   // Oldest first, so a later split's holding includes the earlier ones
@@ -64,8 +65,12 @@ export function inferSplitRatios(
   return { transactions: rows, inferred }
 }
 
-/** Its row gives the new shares or those removed, never the shares added */
-const isReverseSplit = (tx: TransactionWithHolding) => /reverse/i.test(`${tx.notes} ${tx.name}`)
+/**
+ * Whether the row's quantity is known to be shares added. A reverse split's
+ * isn't, and rows saved before the note was recorded could be either.
+ */
+const isForwardSplit = (tx: TransactionWithHolding) =>
+  tx.source === BrokerType.SCHWAB && tx.notes === FORWARD_SPLIT_NOTE && !/reverse/i.test(tx.name ?? '')
 
 /**
  * Shares in the Schwab account when it split (negative when sold short), in
@@ -74,8 +79,14 @@ const isReverseSplit = (tx: TransactionWithHolding) => /reverse/i.test(`${tx.not
 function sharesHeldBefore(split: TransactionWithHolding, transactions: TransactionWithHolding[]): number | null {
   const key = holdingKey(split)
   const earlier = transactions.filter(tx => tx.date < split.date && holdingKey(tx) === key)
+  // Vested shares moved to the brokerage account are in both files, and those
+  // not moved didn't get their new shares from this row
+  if (earlier.some(tx => tx.source === BrokerType.SCHWAB_EQUITY_AWARDS)) return null
+  const splitsWithoutRatio = new Set(findSplitsWithoutRatio(transactions).map(s => s.id))
+  if (earlier.some(tx => splitsWithoutRatio.has(tx.id))) return null
+
   const earlierSplits = extractStockSplits(earlier)
-  const moves = earlier.filter(tx => tx.source === BrokerType.SCHWAB || tx.source === BrokerType.SCHWAB_EQUITY_AWARDS)
+  const moves = earlier.filter(tx => tx.source === BrokerType.SCHWAB)
   if (moves.some(tx => tx.type === 'UNKNOWN' && tx.quantity)) return null
 
   const byDate = [...groupBy(moves, tx => tx.date)].sort(([a], [b]) => a.localeCompare(b))
@@ -94,16 +105,13 @@ function sharesMoved(tx: TransactionWithHolding): number {
   const quantity = tx.quantity ?? 0
   if (tx.type === 'BUY') return quantity
   if (tx.type === 'SELL') return -quantity
-  // Signed in the brokerage export. The Equity Awards file lists vests leaving
-  // for the brokerage account, which don't change what Schwab holds overall.
-  return tx.type === 'TRANSFER' && tx.source === BrokerType.SCHWAB ? quantity : 0
+  return tx.type === 'TRANSFER' ? quantity : 0 // already signed
 }
 
 /** The ratio as "8:1" or "3:2", or null when the shares added don't make a simple one */
 function simpleRatio(held: number, added: number): { text: string; multiplier: number } | null {
   const tolerance = Math.min(0.001, Math.abs(added) / 1000) // brokers round fractional shares
-  for (let oldShares = 1; oldShares <= MAX_OLD_SHARES; oldShares++) {
-    const newShares = Math.round(((held + added) / held) * oldShares)
+  for (const [newShares, oldShares] of [[Math.round((held + added) / held), 1], ...FRACTIONAL_RATIOS]) {
     const multiplier = newShares / oldShares
     if (multiplier <= 1 || multiplier > MAX_RATIO) continue
     if (Math.abs(held * (multiplier - 1) - added) <= tolerance) return { text: `${newShares}:${oldShares}`, multiplier }

@@ -52,6 +52,13 @@ describe('Interactive Brokers option history', () => {
     expect(result.transactions.map(tx => tx.type)).not.toContain('OPTIONS_EXPIRED')
   })
 
+  it('expires an option under the ticker its company changed to, at its original cost', async () => {
+    const result = await calculate(statement('rename', '2022-05-02,U123,Call,Buy,FB    220715C00200000,1,1,-100,0,-100'))
+    expect(result.disposals).toMatchObject([{
+      disposal: { type: 'OPTIONS_EXPIRED', date: '2022-07-15' }, gainOrLossGbp: -100, isIncomplete: false,
+    }])
+  })
+
   it('expires the combined holding once regardless of file boundaries and import order', async () => {
     const a = statement('a', buy)
     const b = statement('b', second)

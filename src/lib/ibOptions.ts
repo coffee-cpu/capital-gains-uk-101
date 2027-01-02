@@ -103,6 +103,10 @@ export function replayIBOptions(
     result.push({
       ...last,
       id: `${last.id}-expiry`,
+      // It expired under the ticker the company had by then. Under the old one,
+      // its date would make it look like another company's.
+      symbol: holdingSymbol(last),
+      holding_symbol: undefined,
       name: `${last.underlying_symbol} ${last.option_type} $${last.strike_price} expired`,
       date: last.expiration_date,
       type: 'OPTIONS_EXPIRED',

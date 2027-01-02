@@ -483,10 +483,11 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
     issues.push({
       code: 'ADJUSTED_OPTION_CONTRACT',
       id: 'adjusted-option-contracts',
-      severity: 'info',
+      severity: 'warning',
       title: 'Adjusted Option Contract',
       description: `${adjustedContracts.map(c => `${c.from} became ${c.to} after a corporate action.`).join(' ')} ` +
-        `${one ? 'They are' : 'Each pair is'} treated as the same option, so the gain or loss uses the original cost and nothing is counted on the day of the change. HMRC has no specific guidance on adjusted contracts.`,
+        `${one ? 'They are' : 'Each pair is'} treated as the same option, so the gain or loss uses the original cost and nothing is counted on the day of the change. HMRC has no specific guidance on this, so it is this tool's interpretation. ` +
+        'Your files don\'t say when the contract changed, so any contracts under the old ticker bought after the change, but before the first trade under the new one, are wrongly included.',
       count: adjustedContracts.length,
       affectedItems: unique(adjustedContracts.map(c => c.to)),
       transactionIds: unique(adjustedContracts.flatMap(c => c.transactionIds)),

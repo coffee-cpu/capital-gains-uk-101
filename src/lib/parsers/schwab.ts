@@ -4,6 +4,9 @@ import { GenericTransaction, TransactionType, TransactionTypeValue } from '../..
 import { RawCSVRow, BrokerType } from '../../types/broker'
 import { calculateTotal, parseUSDate } from './parsingUtils'
 
+/** Marks a "Stock Split" row, whose quantity is the shares added */
+export const FORWARD_SPLIT_NOTE = 'Stock split'
+
 /**
  * Parsed options symbol data
  */
@@ -180,8 +183,9 @@ function normalizeSchwabRow(
         ? 'Stock Plan Activity'
         : isNraTaxAdj
           ? 'NRA Tax Adj'
-          : action?.toLowerCase() === 'reverse split'
-            ? 'Reverse split' // its row can otherwise look the same as a forward split's
+          : type === TransactionType.STOCK_SPLIT
+            // Their rows can otherwise look the same (see inferSplitRatios)
+            ? action?.toLowerCase() === 'reverse split' ? 'Reverse split' : FORWARD_SPLIT_NOTE
             : null,
     incomplete: isIncompleteStockPlanActivity,
     ignored: isIncompleteStockPlanActivity, // Ignore Stock Plan Activity without price
