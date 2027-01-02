@@ -128,8 +128,10 @@ test.describe('CSV Import', () => {
     // Wait for success message
     await expect(page.getByText(/file\(s\) imported successfully/i)).toBeVisible({ timeout: 10000 })
 
-    // Check that the success message shows the correct number of transactions
-    await expect(page.getByText(/6 total transactions/i)).toBeVisible()
+    // The fixture has USD withholding on a GBP dividend with no conversion rate.
+    await expect(page.getByText(/5 total transactions/i)).toBeVisible()
+    await page.getByTestId('issues-panel-toggle').first().click()
+    await expect(page.getByText(/Exchange rate is required to convert Withholding tax from USD to GBP/).first()).toBeVisible()
 
     // Verify the success message mentions Trading 212
     await expect(page.getByText(/from Trading 212/i)).toBeVisible()

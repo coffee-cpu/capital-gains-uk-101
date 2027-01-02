@@ -288,7 +288,7 @@ describe('Trading 212 Parser', () => {
           'Currency (Price / share)': 'USD',
           'Exchange rate': '0.79',
           'Currency (Result)': 'GBP',
-          'Total': '1.85',
+          'Total': '1.61',
           'Currency (Total)': 'GBP',
           'Withholding tax': '0.36',
           'Currency (Withholding tax)': 'USD',
@@ -310,13 +310,65 @@ describe('Trading 212 Parser', () => {
       // `Currency (Price / share)` - otherwise FX enrichment would apply a
       // USD->GBP rate to a value that is already in GBP.
       expect(result[0].currency).toBe('GBP')
-      expect(result[0].total).toBe(1.85)
+      expect(result[0].total).toBe(1.61)
       // Withholding tax (0.36 USD) is converted to the transaction currency
       // (GBP) via the CSV Exchange rate (0.79) before being combined with
-      // `total` - summing 0.36 and 1.85 as if both were GBP would overstate
+      // `total` - summing 0.36 and 1.61 as if both were GBP would overstate
       // the gross dividend and the tax withheld.
       expect(result[0].withholdingTax).toBeCloseTo(0.2844, 10) // 0.36 × 0.79
-      expect(result[0].grossDividend).toBeCloseTo(2.1344, 10) // 1.85 + 0.2844
+      expect(result[0].grossDividend).toBeCloseTo(1.8944, 10) // 1.61 + 0.2844
+    })
+
+    const dividend = {
+      Action: 'Dividend', Time: '2024-05-01', Ticker: 'ABC', Total: '85',
+      'Currency (Total)': 'GBP', 'Withholding tax': '15', 'Currency (Withholding tax)': 'USD',
+      'Currency (Price / share)': 'USD', 'Exchange rate': '0.8', 'No. of shares': '10', 'Price / share': '12.125',
+    }
+
+    it.each(['', '0', '-1', '0.8X', '1e400'])('reports missing or invalid cross-currency exchange rate "%s"', rate => {
+      const skipped: SkippedRow[] = []
+      expect(normalizeTrading212Transactions([{ ...dividend, 'Exchange rate': rate }], 'f', skipped)).toEqual([])
+      expect(skipped).toMatchObject([{ row: 2, reason: expect.stringContaining('Exchange rate') }])
+    })
+
+    it('checks both exchange-rate conventions against the credited amount', () => {
+      const skipped: SkippedRow[] = []
+      const rows = [
+        dividend, { ...dividend, 'Exchange rate': '1.25' },
+        { ...dividend, 'Exchange rate': '1.27' },
+        { ...dividend, 'No. of shares': '' },
+        { ...dividend, 'Price / share': '1.50', Total: '0' },
+        { ...dividend, 'Currency (Total)': 'GBX', Total: '8500', 'Currency (Withholding tax)': 'GBP' },
+      ]
+      expect(normalizeTrading212Transactions(rows, 'f', skipped)).toMatchObject([
+        { grossDividend: 97, withholdingTax: 12 }, { grossDividend: 97, withholdingTax: 12 },
+        { grossDividend: 100, withholdingTax: 15, currency: 'GBP', total: 85 },
+      ])
+      expect(skipped.map(row => row.row)).toEqual([4, 5, 6])
+    })
+
+    it('rejects broken income fields and missing dates while retaining valid rows', () => {
+      const skipped: SkippedRow[] = []
+      expect(normalizeTrading212Transactions([
+        { ...dividend, Total: '8S' }, { ...dividend, 'Withholding tax': '1O' },
+        { Action: 'Interest on cash', Time: '2024-06-01', Total: '' },
+        { ...dividend, Time: '' }, { ...dividend, Action: '' },
+        { ...dividend, 'Currency (Withholding tax)': 'EUR' },
+        dividend,
+      ], 'f', skipped)).toMatchObject([{ total: 85, grossDividend: 97, withholdingTax: 12 }])
+      expect(skipped.map(row => row.row)).toEqual([2, 3, 4, 5, 6, 7])
+    })
+
+    it('needs no FX rate for zero tax or sterling tax in pence and preserves interest withholding', () => {
+      const base = { ...dividend, 'Exchange rate': '' }
+      expect(normalizeTrading212Transactions([
+        { ...base, 'Withholding tax': '0' },
+        { ...base, 'Currency (Withholding tax)': 'GBX', 'Withholding tax': '125' },
+        { ...base, Action: 'Interest on cash', 'Currency (Withholding tax)': 'gbp' },
+      ], 'f')).toMatchObject([
+        { grossDividend: 85, withholdingTax: 0 }, { grossDividend: 86.25, withholdingTax: 1.25 },
+        { type: 'INTEREST', total: 85, withholdingTax: 15 },
+      ])
     })
 
     it('should normalize deposit transactions', () => {
