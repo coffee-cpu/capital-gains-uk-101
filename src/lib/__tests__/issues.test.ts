@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { legacySwapSales } from '../legacyCoinbasePro'
+import { normalizeCoinbaseProTransactions } from '../parsers/coinbasePro'
 import { findDataIssues } from '../issues'
 import type { EnrichedTransaction } from '../../types/transaction'
 import type { DataNotices, DisposalRecord } from '../../types/cgt'
@@ -86,6 +88,35 @@ describe('findDataIssues', () => {
     expect(check({ source: 'Coinbase', total: 999 })).toEqual([])
     expect(check({ broker_transaction_id: undefined, total: 999 })).toEqual([])
     expect(check({ broker_transaction_id: 'LINK-ETH:18', total: 999 })).toEqual([])
+  })
+
+  it.each(['Coinbase Pro', 'Generic CSV'])('warns on the old GBP swap fee pattern from %s without relying on stored IDs', source => {
+    const base = { source, currency: 'GBP', total: 90, price: 10 }
+    const sale = tx({ ...base, id: 'saved-1', symbol: 'LINK', type: 'SELL', price: 9, fee: 10,
+      notes: '[Crypto-to-Crypto Disposal] Trade ID: 2' })
+    const purchase = tx({ ...base, id: 'saved-2', symbol: 'ETH', quantity: 9, fee: 0,
+      notes: '[Crypto-to-Crypto Acquisition] Trade ID: 2' })
+    const check = (...transactions: EnrichedTransaction[]) => findDataIssues({ transactions, disposals: [] })
+    expect(check(purchase, sale)).toMatchObject([{
+      code: 'COINBASE_PRO_LEGACY_SWAP', severity: 'warning', count: 1, transactionIds: ['saved-1'],
+    }])
+    expect(codes(check(sale, { ...purchase, fee: null }))).toEqual(['COINBASE_PRO_LEGACY_SWAP'])
+    expect(check({ ...sale, fee: 5 }, { ...purchase, fee: 5 })).toEqual([])
+    expect(check({ ...sale, fee: 0 }, purchase)).toEqual([])
+    expect(check(sale, { ...purchase, total: 100 })).toEqual([])
+    expect(check(sale, { ...purchase, id: 'different-2' })).toEqual([])
+    expect(check(sale, { ...purchase, notes: '[Crypto-to-Crypto Acquisition] Trade ID: 3' })).toEqual([])
+    expect(check(sale, { ...purchase, date: '2024-06-11' })).toEqual([])
+    expect(check({ ...sale, currency: 'ETH' }, { ...purchase, currency: 'ETH' })).toEqual([])
+  })
+
+  it.each([['BUY', '-11'], ['SELL', '9']])('does not flag current Coinbase Pro %s swaps', (side, total) => {
+    const rows = normalizeCoinbaseProTransactions([{
+      product: 'LINK-ETH', 'trade id': '2', 'created at': '2024-07-11T11:00:00Z',
+      side, size: '10', price: '1', total, fee: '1', gbp_value: '10',
+    }], 'current')
+    expect(rows).toHaveLength(side === 'BUY' ? 2 : 3)
+    expect(legacySwapSales(rows)).toEqual([])
   })
 
   it('lists the affected transactions', () => {

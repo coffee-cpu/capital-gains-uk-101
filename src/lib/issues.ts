@@ -3,6 +3,7 @@ import type { CGTCalculationResult, DataNotices, DisposalRecord } from '../types
 import type { EnrichedTransaction } from '../types/transaction'
 import { BrokerType } from '../types/broker'
 import { describeSkippedRows, skippedRowSummary } from './import'
+import { legacySwapSales } from './legacyCoinbasePro'
 import { groupBy } from './cgt/utils'
 import { formatQuantity } from '../utils/quantity'
 import type { SplitRejectionReason } from './splits/splitDataSource'
@@ -35,6 +36,7 @@ export type DataIssueCode =
   | 'AMBIGUOUS_ASSET_CLASS'
   | 'UNKNOWN_TRANSACTION_TYPE'
   | 'INCOMPLETE_STOCK_PLAN'
+  | 'COINBASE_PRO_LEGACY_SWAP'
   | 'COINBASE_PRO_FILL_CONFLICT'
   | 'OVERLAPPING_ROWS_REMOVED'
   | 'SYMBOLS_MATCHED_BY_ISIN'
@@ -119,6 +121,24 @@ export function findDataIssues(input: DataIssueInput): DataIssue[] {
       remedy: {
         web: 'Keep your original files. Start a new session and import all the original files again. Check the amounts if the warning remains.',
         cli: 'Check the amounts and run again with the original fills, including only one version of each trade.',
+      },
+    })
+  }
+
+  const legacySales = legacySwapSales(transactions)
+  if (legacySales.length) {
+    issues.push({
+      code: 'COINBASE_PRO_LEGACY_SWAP',
+      id: 'coinbase-pro-legacy-swap',
+      severity: 'warning',
+      title: 'Check Older Coinbase Pro Swaps',
+      description: 'An older Coinbase Pro import or converted CSV may count the same swap fee twice. This can change reported gains.',
+      count: legacySales.length,
+      transactionIds: legacySales.map(tx => tx.id),
+      affectedItems: unique(legacySales.map(tx => tx.symbol)),
+      remedy: {
+        web: 'Keep a copy of all your files. Start a new session and import the original Coinbase Pro fills and your other files again.',
+        cli: 'Use the original Coinbase Pro fills with gbp_value. Recreate any converted CSVs before calculating again.',
       },
     })
   }

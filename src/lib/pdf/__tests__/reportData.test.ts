@@ -51,6 +51,15 @@ it('warns about conflicting Coinbase Pro amounts without printing trade IDs', ()
   expect(warnings[0]).not.toContain('LINK-ETH:17')
 })
 
+it('warns about legacy swap fees without printing transaction notes', () => {
+  const rows = [
+    tx({ source: 'Coinbase Pro', id: 'file-1', fee: 2, notes: '[Crypto-to-Crypto Disposal] Trade ID: 12345' }),
+    tx({ source: 'Coinbase Pro', id: 'file-2', type: 'BUY', symbol: 'XYZ', fee: 0, notes: '[Crypto-to-Crypto Acquisition] Trade ID: 12345' }),
+  ]
+  expect(importWarnings(rows)).toEqual([expect.stringContaining('fee twice')])
+  expect(importWarnings(rows).join(' ')).not.toContain('12345')
+})
+
 describe('sa108Category', () => {
   it('classifies options, Coinbase crypto and everything else as listed shares', () => {
     expect(sa108Category(tx({ underlying_symbol: 'NVDA' }))).toBe('OPTIONS')
