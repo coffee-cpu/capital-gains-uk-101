@@ -58,7 +58,7 @@ export const trading212Definition: BrokerDefinition = {
       'Download the CSV file when ready',
     ],
     notes: [
-      'If withholding tax and the income total use different currencies, include the exchange rate. Check any skipped income against your statement.',
+      'If withholding tax and the income total use different currencies, include the exchange rate, quantity and price. Check any skipped income against your statement.',
       'Trading 212 limits downloads to 1 year. For longer history, download year by year and upload multiple files.',
       'Each export covers one account. Gains in your Invest account are taxable, so import it. Leave out your Stocks ISA: ISA gains are free of Capital Gains Tax, and the ISA export looks the same, so the app can\'t tell them apart.',
     ],

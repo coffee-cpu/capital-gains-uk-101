@@ -154,7 +154,8 @@ function mapActionToType(action: string): TransactionTypeValue {
 function incomeWithholding(
   row: RawCSVRow,
   currency: string,
-  priceCurrency: string | undefined
+  priceCurrency: string | undefined,
+  amounts: Pick<GenericTransaction, 'quantity' | 'price' | 'total'>
 ): { amount: number | null; note?: string } | string {
   const raw = getRowValue(row, HEADER_LOOKUPS.withholdingTax)?.trim()
   if (!raw) return { amount: null }
@@ -167,14 +168,24 @@ function incomeWithholding(
   const unit = taxCurrency === 'GBX' ? 'GBP' : taxCurrency
   let amount = taxCurrency === 'GBX' ? tax / 100 : tax
   if (unit !== currency) {
-    if (priceCurrency && taxCurrency !== priceCurrency) {
-      return `Withholding tax in ${taxCurrency} does not match the price or total currency`
-    }
     const rate = parseTradeNumber(row['Exchange rate'])
     if (rate === undefined || rate <= 0) {
       return `a positive Exchange rate is required to convert Withholding tax from ${taxCurrency} to ${currency}`
     }
-    amount = tax * rate
+    // The rate alone does not say which way to convert. Check that the
+    // instrument's net distribution converts to the stated Total to a penny.
+    const { quantity, price, total } = amounts
+    if (priceCurrency !== taxCurrency || quantity === null || price === null || total === null) {
+      return 'cannot check the Exchange rate without quantity and price in the withholding currency'
+    }
+    const net = quantity * price - tax
+    const factors = rate === 1 ? [1] : [rate, 1 / rate]
+    const matches = factors.filter(factor => Math.abs(net * factor - total) <= 0.01 + 1e-9)
+    if (matches.length !== 1) {
+      return 'cannot verify the Exchange rate direction against Total and Withholding tax'
+    }
+    amount = tax * matches[0]
+    if (row['Currency (Total)']?.trim().toUpperCase() === 'GBX') amount /= 100
   }
   if (!Number.isFinite(amount) || amount === 0) return 'invalid converted Withholding tax'
   return { amount, note: `Tax withheld: ${tax} ${taxCurrency}` }
@@ -220,7 +231,7 @@ export function normalizeTrading212Transactions(
       if (income && amounts.total === null) return skip(`${type} requires Total`)
       const priceCurrency = getRowValue(row, HEADER_LOOKUPS.priceCurrency)?.trim().toUpperCase()
       const totalCurrency = row['Currency (Total)']?.trim().toUpperCase()
-      const isPenceQuoted = priceCurrency?.toUpperCase() === 'GBX'
+      const isPenceQuoted = priceCurrency === 'GBX'
       const divisor = isPenceQuoted ? 100 : 1
       const normalizedPrice = amounts.price === null ? null : amounts.price / divisor
       const isTrade = amounts.kind === 'trade'
@@ -262,7 +273,7 @@ export function normalizeTrading212Transactions(
       }
 
       if (income && total !== null) {
-        const tax = incomeWithholding(row, currency, priceCurrency)
+        const tax = incomeWithholding(row, currency, priceCurrency, amounts)
         if (typeof tax === 'string') return skip(tax)
         transaction.withholdingTax = tax.amount
         const gross = total + (tax.amount ?? 0)
