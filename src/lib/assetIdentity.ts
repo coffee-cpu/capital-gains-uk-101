@@ -48,6 +48,11 @@ export function holdingSymbol(tx: TransactionWithHolding): string {
   return tx.holding_symbol ?? tx.symbol
 }
 
+/** What a row's holding is called now, when a corporate action has changed it since, for display next to the symbol */
+export function nowCalled(tx: TransactionWithHolding): string | null {
+  return holdingSymbol(tx) === tx.symbol ? null : holdingSymbol(tx)
+}
+
 /**
  * Internal identity after ticker resolution. Keep ordinary stock keys
  * unchanged and reserve prefixes so even a literal "crypto:ETH" ticker

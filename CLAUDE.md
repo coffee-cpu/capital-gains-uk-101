@@ -64,13 +64,15 @@ npx playwright test e2e/csv-import.spec.ts
 ### Core Data Flow
 
 ```
-CSV Import → Broker Detection → Parsing (to GenericTransaction) → Deduplication → Auto-fetched Splits → ISIN Symbol Matching → Enrichment (3 passes) → CGT Engine → Visualization → PDF Export
+CSV Import → Broker Detection → Parsing (to GenericTransaction) → Deduplication → Auto-fetched Splits → ISIN Symbol Matching → Ticker Changes → Missing Split Ratios → Enrichment (3 passes) → CGT Engine → Visualization → PDF Export
 ```
 
 `runPipeline` (`src/lib/pipeline.ts`) runs every step after parsing, for both the web app and the CLI:
 - **Deduplication** (`src/utils/deduplication.ts`): drops rows repeated across overlapping imports from the same broker, and Schwab Stock Plan Activity superseded by Equity Awards
 - **Auto-fetched splits** (`src/lib/splits/`): community split data for held shares, added each run (not stored) when the setting is on
 - **ISIN symbol matching** (`src/lib/symbolMatching.ts`): one symbol per security when brokers use different tickers
+- **Corporate actions** (`src/lib/corporateActions/`): ticker changes and option splits give earlier rows a computed `holding_symbol`, which matching and pooling use. The row's own `symbol` never changes: group by `holdingKey`, and show `nowCalled` next to the symbol
+- **Missing split ratios** (`src/lib/splits/inferSplitRatios.ts`): worked out from the shares a Schwab split added, only when no other record covers it
 
 **Terminology**:
 - **Parsing/Normalization**: Converting broker-specific CSV formats to `GenericTransaction` (unified structure, raw data only)

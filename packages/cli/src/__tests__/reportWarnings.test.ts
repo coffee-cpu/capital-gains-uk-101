@@ -102,3 +102,24 @@ describe('buildCalculateReport - ISIN matching', () => {
     expect(conflicts).toContain('SHEL changed ISIN (GB00B03MLX29 to GB00BP6MXD84)')
   })
 })
+
+describe('buildCalculateReport - holdings that changed name', () => {
+  const trade = (overrides: Partial<EnrichedTransaction>) => ({
+    id: 'b', source: 'Charles Schwab', symbol: 'FUSE', name: null, date: '2021-08-02', type: 'BUY',
+    quantity: 100, price: 1, currency: 'GBP', total: 100, fee: 0, notes: null,
+    fx_rate: 1, price_gbp: 1, value_gbp: 100, fee_gbp: 0, fx_source: 'Native GBP', fx_error: null,
+    tax_year: '2021/22', ...overrides,
+  }) as EnrichedTransaction
+
+  it('gives the holding\'s name when it differs from the sale\'s own symbol, so the sale can be tied to its pool', () => {
+    const report = buildCalculateReport(calculateCGT([
+      trade({ holding_symbol: 'ML' }),
+      trade({ id: 's', date: '2021-09-01', type: 'SELL', quantity: 40, holding_symbol: 'ML' }),
+      trade({ id: 't', date: '2021-11-01', type: 'SELL', quantity: 10, symbol: 'ML' }),
+    ]), {
+      taxYear: null, fxSource: 'HMRC_MONTHLY', autoSplits: true, offline: false, details: false, inputs: [], warnings: [],
+    })
+    expect(report.disposals.map(d => [d.symbol, d.holdingSymbol])).toEqual([['FUSE', 'ML'], ['ML', undefined]])
+    expect(report.section104Pools.map(p => p.symbol)).toEqual(['ML'])
+  })
+})

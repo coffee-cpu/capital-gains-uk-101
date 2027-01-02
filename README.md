@@ -27,14 +27,15 @@
 - RSUs, ESPP and other employee share plans (Charles Schwab Equity Awards, EquatePlus)
 - Cryptoassets (reported in the SA108 Cryptoassets section)
 - Options (Interactive Brokers, Charles Schwab), each contract treated as its own asset
-- Short sells and stock splits
+- Short sells and stock splits, including options on a share that split
+- Ticker changes, for companies in [the app's list](src/lib/corporateActions/tickerChanges.ts)
 - The 30 October 2024 rate change: 2024/25 gains are split before and after the change
 
 ### What it doesn't cover
 
 - **ISAs and pensions (SIPPs)**: their gains are free of CGT. Leave those accounts out of what you import.
 - Excess reportable income from offshore reporting funds
-- Corporate actions other than stock splits, such as mergers, spin-offs and rights issues. You can enter their effect by hand in a Generic CSV.
+- Corporate actions other than stock splits and ticker changes, such as takeovers, spin-offs and rights issues. You can enter their effect by hand in a Generic CSV.
 - Property and other non-share assets
 
 ## Supported brokers
