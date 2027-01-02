@@ -173,7 +173,7 @@ After editing, check that no row was dropped. Rows with a missing date, or a `ty
 npx -y cgt-visualiser@latest detect transactions.csv --format json   # "transactions" must equal the data row count
 ```
 
-Keep `execution_ref` intact when editing a converted row and leave it blank on new rows. It includes the broker identifier and original trade reference for Trading 212, Freetrade, Coinbase and Coinbase Pro. Regenerate older conversions without these references from the original statements before combining overlapping periods. Keep these identifiers private.
+Keep `execution_ref` intact when editing a converted row and leave it blank on new rows. It includes the broker identifier and original trade reference for Trading 212, Freetrade, Coinbase and Coinbase Pro. Avoid combining an original statement with its conversion. Rows without IDs, including Freetrade dividends and interest, can count twice. Regenerate older conversions without these references from the original statements before combining overlapping periods. Keep these identifiers private.
 
 Do not enter options or short sells as Generic CSV trades. Option actions, populated contract fields and short-sale flags are reported as skipped rows. `normalize` refuses files containing options or short sells, because Generic CSV can't represent them. For those, keep calculating from the original files.
 
